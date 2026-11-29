@@ -256,6 +256,12 @@ button:active { transform: translateY(1px); }
   pointer-events: auto;
 }
 
+.hud-right .hud-btn {
+  width: 100%;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .hud-btn.small { min-height: 44px; font-size: 14px; }
 .hud-btn.action { min-height: 64px; }
 
@@ -285,11 +291,12 @@ button:active { transform: translateY(1px); }
   right: 0;
   text-align: center;
   font-size: 12px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--tan);
   pointer-events: none;
   text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
 }
 
 .stick-label { top: 8px; }

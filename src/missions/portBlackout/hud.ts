@@ -7,6 +7,7 @@ export type PortHudView = {
   hint: string;
   action: string;
   swap: string;
+  cam: string;
   leftLabel: string;
   rightMode: "arm" | "heli";
   meters: { label: string; value: number; tone?: "good" | "warn" | "bad" }[];
@@ -32,6 +33,7 @@ export class PortHud {
   private objEl: HTMLElement;
   private actionEl: HTMLButtonElement;
   private swapEl: HTMLButtonElement;
+  private camEl: HTMLButtonElement;
   private metersEl: HTMLElement;
   private leftLabel: HTMLElement;
   private rightLabel: HTMLElement;
@@ -42,7 +44,7 @@ export class PortHud {
   private onKeyDown: (event: KeyboardEvent) => void;
   private onKeyUp: (event: KeyboardEvent) => void;
 
-  constructor(onMenu: () => void, onDismissHint: () => void) {
+  constructor(onMenu: () => void, onDismissHint: () => void, onCam: () => void) {
     this.root = document.createElement("div");
     this.root.id = "port-hud";
     this.root.innerHTML = `
@@ -70,6 +72,7 @@ export class PortHud {
         <i></i>
       </div>
       <div class="actions">
+        <button type="button" data-role="cam">Cam</button>
         <button type="button" data-role="swap">Helicopter</button>
         <button type="button" class="action" data-role="action">Grab</button>
       </div>
@@ -80,6 +83,7 @@ export class PortHud {
     this.objEl = this.root.querySelector(".obj") as HTMLElement;
     this.actionEl = this.root.querySelector("[data-role=action]") as HTMLButtonElement;
     this.swapEl = this.root.querySelector("[data-role=swap]") as HTMLButtonElement;
+    this.camEl = this.root.querySelector("[data-role=cam]") as HTMLButtonElement;
     this.metersEl = this.root.querySelector(".meters") as HTMLElement;
     this.leftLabel = this.root.querySelector(".stick.left .lbl") as HTMLElement;
     this.rightLabel = this.root.querySelector(".stick.right .lbl") as HTMLElement;
@@ -93,6 +97,10 @@ export class PortHud {
     this.swapEl.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       this.switchPressed = true;
+    });
+    this.camEl.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      onCam();
     });
     const hold = (el: HTMLElement, set: (on: boolean) => void, press?: () => void) => {
       el.addEventListener("pointerdown", (event) => {
@@ -140,6 +148,8 @@ export class PortHud {
     this.hintEl.hidden = !view.hint;
     this.actionEl.textContent = view.action;
     this.swapEl.textContent = view.swap;
+    this.camEl.dataset.view = view.cam;
+    this.camEl.setAttribute("aria-label", `Camera, ${view.cam}`);
     this.leftLabel.textContent = view.leftLabel;
     const heli = view.rightMode === "heli";
     this.heliAxes.hidden = !heli;

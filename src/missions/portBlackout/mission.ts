@@ -5,6 +5,7 @@ import {
   type AmphibiousDredger,
   type HeavyLiftHelicopter,
 } from "../../machines";
+import { CamRig, type CamView } from "../../cam";
 import { C, mat } from "../../machines/shared";
 import { PortHud } from "./hud";
 
@@ -108,6 +109,7 @@ export class PortBlackoutMission {
   private power = 0;
   private litTarget = 0;
   private ship: THREE.Group;
+  private camRig = new CamRig();
   private camPos = new THREE.Vector3(8, 10, -18);
   private camLook = new THREE.Vector3();
   private heldPiece: SpanPiece | null = null;
@@ -123,6 +125,7 @@ export class PortBlackoutMission {
         this.hint = "";
         this.syncHud();
       },
+      () => this.cycleCam(),
     );
     this.tuneLights();
     this.waterMat = std(0x1a3a44, { opacity: 0.78 });
@@ -170,6 +173,25 @@ export class PortBlackoutMission {
 
   dispose(): void {
     this.hud.dispose();
+  }
+
+  cycleCam(): void {
+    if (this.ended) return;
+    this.camRig.cycle(true);
+  }
+
+  orbitCam(dx: number, dy: number): void {
+    if (this.ended) return;
+    this.camRig.orbit(dx, dy);
+  }
+
+  zoomCam(scale: number): void {
+    if (this.ended) return;
+    this.camRig.zoom(scale);
+  }
+
+  camLabel(): CamView {
+    return this.camRig.view;
   }
 
   private tuneLights(): void {
@@ -504,9 +526,7 @@ export class PortBlackoutMission {
       const outward = this.hookVel.dot(n);
       if (outward > 0) this.hookVel.addScaledVector(n, -outward);
     }
-    this.heli.setHookLength(THREE.MathUtils.clamp(dist, 0.6, this.cable));
-    this.heli.slingHook.getWorldPosition(_tmp);
-    // Keep visual hook in sync by setting length; also move carried load to hook bob
+    this.heli.aimSling(this.hookPos);
     if (this.load && this.load.state === "carried") {
       this.load.mesh.position.copy(this.hookPos);
       this.load.mesh.position.y -= 1.1;
@@ -640,24 +660,31 @@ export class PortBlackoutMission {
   }
 
   private followCam(dt: number): void {
-    if (this.rig === "dredger") {
+    const machine = this.rig === "dredger" ? this.dredger : this.heli;
+    if (this.camRig.view === "hook") {
+      if (this.rig === "dredger") {
+        this.dredger.cutterHead.getWorldPosition(this.camLook);
+        this.camLook.y += 0.35;
+      } else {
+        this.heli.getWorldPosition(this.camLook);
+        this.camLook.lerp(this.hookPos, 0.45);
+      }
+    } else if (this.rig === "dredger") {
       this.dredger.getWorldPosition(this.camLook);
-      this.dredger.cutterHead.getWorldPosition(_tmp);
-      this.camLook.lerp(_tmp, 0.35);
-      this.camLook.y += 1.2;
-      _fwd.set(0, 0, -1).applyAxisAngle(UP, this.dredger.rotation.y);
-      const desired = this.camLook.clone().addScaledVector(_fwd, -16).add(new THREE.Vector3(0, 9, 0));
-      this.camPos.lerp(desired, 1 - Math.exp(-3 * dt));
+      this.camLook.y += 1.45;
     } else {
       this.heli.getWorldPosition(this.camLook);
-      this.camLook.lerp(this.hookPos, 0.55);
-      this.camLook.y += 0.4;
-      _fwd.set(0, 0, -1).applyAxisAngle(UP, this.heli.rotation.y);
-      const desired = this.heli.position.clone().addScaledVector(_fwd, -16).add(new THREE.Vector3(0, 8, 0));
-      this.camPos.lerp(desired, 1 - Math.exp(-3.4 * dt));
+      this.camLook.y += 1.3;
     }
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camLook);
+    this.camRig.place({
+      camera: this.camera,
+      pos: this.camPos,
+      look: this.camLook,
+      machineYaw: machine.rotation.y,
+      dt,
+      span: this.rig === "heli" ? 1.38 : 1.12,
+      pitchBias: this.rig === "heli" && this.camRig.view === "hook" ? -0.22 : 0,
+    });
     this.lookPoint.copy(this.camLook);
   }
 
@@ -726,6 +753,7 @@ export class PortBlackoutMission {
       hint: this.hint,
       action: this.rig === "dredger" ? (this.heldPiece ? "Drop" : "Grab") : this.load ? "Release" : "Hook",
       swap: this.rig === "dredger" ? "Helicopter" : "Dredger",
+      cam: this.camRig.view,
       leftLabel: this.rig === "dredger" ? "Drive" : "Fly",
       rightMode: this.rig === "dredger" ? "arm" : "heli",
       meters: [

@@ -1,3 +1,4 @@
+import { bindCameraGestures } from "./cam";
 import { Game } from "./game";
 import { Input } from "./input";
 
@@ -19,7 +20,9 @@ const hudHint = must("#hud-hint");
 const hudMeters = must("#hud-meters");
 const btnAction = must("#btn-action");
 const btnSwitch = must("#btn-switch");
+const btnCam = must("#btn-cam");
 const stickAdjust = must("#stick-adjust");
+const stickRight = must("#stick-right");
 const labelRight = must("#label-right");
 const craneAxes = must("#crane-axes");
 const garageName = must("#garage-name");
@@ -48,6 +51,19 @@ menu.addEventListener("click", (event) => {
 });
 
 must("#btn-menu").addEventListener("click", () => game.showMenu());
+btnCam.addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  game.cycleCam();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.repeat) return;
+  if (event.key.toLowerCase() === "c") game.cycleCam();
+});
+bindCameraGestures(
+  canvas,
+  (dx, dy) => game.orbitCam(dx, dy),
+  (scale) => game.zoomCam(scale),
+);
 must("#btn-prev").addEventListener("click", () => game.nextGarage(-1));
 must("#btn-next").addEventListener("click", () => game.nextGarage(1));
 must("#btn-garage-back").addEventListener("click", () => game.showMenu());
@@ -93,7 +109,10 @@ function applyHud(rebuildMeters: boolean): void {
   btnAction.textContent = state.action;
   btnAction.hidden = !state.showAction;
   btnSwitch.textContent = state.swap;
-  stickAdjust.hidden = true;
+  btnCam.dataset.view = game.camLabel();
+  btnCam.setAttribute("aria-label", `Camera, ${game.camLabel()}`);
+  stickAdjust.hidden = state.rightStick !== "crane";
+  stickRight.hidden = state.rightStick === "none";
   craneAxes.hidden = state.rightStick !== "crane";
   labelRight.hidden = state.rightStick !== "blade";
   labelRight.textContent = "Lift · Tilt";

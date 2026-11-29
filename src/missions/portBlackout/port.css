@@ -165,16 +165,24 @@
   right: 0;
   text-align: center;
   font-size: 12px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #d4b57a;
   pointer-events: none;
   text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
 }
 
-#port-hud .stick .lbl { top: -20px; }
-#port-hud .stick .axis.top { top: -20px; }
-#port-hud .stick .axis.mid { bottom: -20px; }
+#port-hud .stick .lbl,
+#port-hud .stick .axis.top { top: 8px; }
+#port-hud .stick .lbl[hidden] { display: none !important; }
+#port-hud .stick .axis.mid { bottom: 8px; }
+
+#port-hud .actions button {
+  width: 100%;
+  padding-left: 8px;
+  padding-right: 8px;
+}
 
 #port-hud .actions {
   position: absolute;
