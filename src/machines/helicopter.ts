@@ -18,6 +18,7 @@ export type HeavyLiftHelicopter = THREE.Group & {
   slingCable: THREE.Mesh;
   spinRotors: (delta: number) => void;
   setHookLength: (length: number) => void;
+  aimSling: (worldPoint: THREE.Vector3) => void;
 };
 
 function blade(length: number, width: number, material: THREE.Material): THREE.Mesh {
@@ -112,11 +113,34 @@ export function createHeavyLiftHelicopter(): HeavyLiftHelicopter {
     tailRotor.rotation.x += delta * 22;
   };
 
+  const slingUp = new THREE.Vector3(0, 1, 0);
+  const slingFrom = new THREE.Vector3(0, 1.35, 0);
+  const slingLocal = new THREE.Vector3();
+  const slingDir = new THREE.Vector3();
+  const slingOpp = new THREE.Vector3();
+
   group.setHookLength = (length: number) => {
-    const len = clamp(length, 0.4, 6);
-    slingCable.scale.y = len;
-    slingCable.position.y = 1.35 - len * 0.5;
-    slingHook.position.y = 1.35 - len - 0.15;
+    const len = clamp(length, 0.4, 9);
+    slingCable.quaternion.identity();
+    slingCable.scale.set(1, len, 1);
+    slingCable.position.set(0, 1.35 - len * 0.5, 0);
+    slingHook.quaternion.identity();
+    slingHook.position.set(0, 1.35 - len - 0.15, 0);
+  };
+
+  /** Point the cable and hook at the swinging load so the generator stays on the hook. */
+  group.aimSling = (worldPoint: THREE.Vector3) => {
+    slingLocal.copy(worldPoint);
+    group.worldToLocal(slingLocal);
+    slingDir.copy(slingLocal).sub(slingFrom);
+    const len = clamp(slingDir.length(), 0.4, 9);
+    if (slingDir.lengthSq() < 1e-6) return;
+    slingDir.multiplyScalar(1 / slingDir.length());
+    slingCable.quaternion.setFromUnitVectors(slingUp, slingDir);
+    slingCable.scale.set(1, len, 1);
+    slingCable.position.copy(slingFrom).addScaledVector(slingDir, len * 0.5);
+    slingHook.quaternion.setFromUnitVectors(slingUp, slingOpp.copy(slingDir).negate());
+    slingHook.position.copy(slingFrom).addScaledVector(slingDir, len + 0.15);
   };
   group.setHookLength(1.6);
 

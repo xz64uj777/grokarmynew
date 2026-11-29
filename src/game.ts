@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CamRig, type CamView } from "./cam";
 import type { Input } from "./input";
 import {
   createAmphibiousDredger,
@@ -176,6 +177,7 @@ export class Game {
   onChange: (() => void) | null = null;
 
   private clock = new THREE.Clock();
+  private camRig = new CamRig();
   private camTarget = new THREE.Vector3();
   private camPos = new THREE.Vector3(18, 14, 22);
 
@@ -300,6 +302,7 @@ export class Game {
     this.craneLock = 0;
     this.missionTime = 0;
     this.rig = "dozer";
+    this.camRig.reset();
     this.rocks = [];
     this.barriers = [];
 
@@ -420,6 +423,7 @@ export class Game {
     this.end = null;
     this.held = null;
     this.rig = "dozer";
+    this.camRig.reset();
     this.lightsBuilt = false;
     this.planeTime = 0;
     this.bumps = [];
@@ -561,6 +565,46 @@ export class Game {
     this.emit();
   }
 
+  /** Cycles behind, front, side, top, and hook. Hook is skipped unless that rig has one. */
+  cycleCam(): void {
+    if (this.end) return;
+    if (this.mode === "port") {
+      this.port?.cycleCam();
+      return;
+    }
+    if (this.mode !== "levee" && this.mode !== "airfield") return;
+    this.camRig.cycle(this.hookCamOk());
+  }
+
+  orbitCam(dx: number, dy: number): void {
+    if (this.end) return;
+    if (this.mode === "port") {
+      this.port?.orbitCam(dx, dy);
+      return;
+    }
+    if (this.mode !== "levee" && this.mode !== "airfield") return;
+    this.camRig.orbit(dx, dy);
+  }
+
+  zoomCam(scale: number): void {
+    if (this.end) return;
+    if (this.mode === "port") {
+      this.port?.zoomCam(scale);
+      return;
+    }
+    if (this.mode !== "levee" && this.mode !== "airfield") return;
+    this.camRig.zoom(scale);
+  }
+
+  camLabel(): CamView {
+    if (this.mode === "port" && this.port) return this.port.camLabel();
+    return this.camRig.view;
+  }
+
+  private hookCamOk(): boolean {
+    return this.rig === "crane" && !!this.crane;
+  }
+
   startPortBlackout(): void {
     this.resetWorld(0x4a5568, 0x3d4a5c, 0x1a1e18);
     this.mode = "port";
@@ -696,6 +740,7 @@ export class Game {
       this.rig = this.rig === "dozer" ? "crane" : "dozer";
     }
     this.swingRate = 0;
+    this.camRig.clampHook(this.hookCamOk());
     this.hud.hint = this.rigHint();
   }
 
@@ -721,22 +766,28 @@ export class Game {
   }
 
   private followCam(target: THREE.Object3D, dt: number): void {
+    const allowHook = this.hookCamOk();
+    this.camRig.clampHook(allowHook);
     target.getWorldPosition(this.camTarget);
-    _forward.set(0, 0, -1).applyAxisAngle(UP, target.rotation.y);
-    const desired = this.camTarget.clone();
-    if (this.rig === "crane" && this.crane) {
+    if (this.camRig.view === "hook" && allowHook && this.crane) {
       const hook = this.crane.attachmentMount.getObjectByName("hook") ?? this.crane.attachmentMount;
-      hook.getWorldPosition(_world);
-      this.camTarget.lerp(_world, 0.7);
-      this.camTarget.y += 0.6;
-      desired.addScaledVector(_forward, -14).add(new THREE.Vector3(0, 10, 0));
+      hook.getWorldPosition(this.camTarget);
+      this.camTarget.y += 0.35;
     } else {
-      this.camTarget.y += 1.6;
-      desired.copy(this.camTarget).addScaledVector(_forward, -12).add(new THREE.Vector3(0, 7.5, 0));
+      this.camTarget.y += 1.55;
     }
-    this.camPos.lerp(desired, 1 - Math.exp(-3.2 * dt));
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camTarget);
+    const pump = this.rig === "pump";
+    this.camRig.place({
+      camera: this.camera,
+      pos: this.camPos,
+      look: this.camTarget,
+      machineYaw: target.rotation.y,
+      dt,
+      span: this.rig === "crane" ? 1.18 : 1,
+      // Houses sit behind the pump, so the plain rear view is a roof. Look from the open side.
+      yawBias: pump ? Math.PI : 0,
+      pitchBias: pump ? 0.5 : 0,
+    });
   }
 
   private updateLevee(input: Input, dt: number): void {
