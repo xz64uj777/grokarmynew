@@ -342,3 +342,13 @@ button:active { transform: translateY(1px); }
 #menu .menu-actions button { min-height:48px;font-size:14px;padding:6px 8px; }
 #menu .lede { margin-bottom:10px; }
 @media (max-height:450px) { #menu { justify-content:flex-end;padding-top:8px;padding-bottom:8px; } #menu h1 { font-size:30px; } #menu h2 { font-size:16px;margin:3px 0; } #menu .lede { display:none; } #menu .menu-actions {grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,760px);} #menu .menu-actions button {min-height:38px;} }
+
+/* Compact mission progress for phones and folded/landscape displays. */
+.hud-left { width: min(190px, 46vw); gap: 4px; }
+.hud-left .meters { gap: 2px; }
+.hud-left .meter { padding: 3px 6px; border-radius: 4px; display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 4px; }
+.hud-left .meter span { font-size: 10px; margin: 0; letter-spacing: 0; }
+.hud-left .meter i { height: 6px; }
+.hud-top .speed-setting { font-size: 11px; padding: 0 7px; white-space: nowrap; }
+.hud-copy { padding: 5px 8px; }
+#hud-objective { font-size: 13px; }

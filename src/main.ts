@@ -1,6 +1,7 @@
 import { bindCameraGestures } from "./cam";
 import { Game } from "./game";
 import { Input } from "./input";
+import { bindSensitivity } from "./controlSensitivity";
 import { EquipmentAudio } from "./audio";
 
 const canvas = document.querySelector("#view");
@@ -10,6 +11,7 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 
 const game = new Game(canvas);
 const input = new Input();
+bindSensitivity(document);
 const audio = new EquipmentAudio();
 const soundButton = document.querySelector<HTMLButtonElement>("#btn-sound");
 if (soundButton) {

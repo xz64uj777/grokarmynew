@@ -1,3 +1,4 @@
+import { scaleStick, bindSensitivity } from "../../controlSensitivity";
 import "./interstate.css";
 
 export type Stick = { x: number; y: number };
@@ -16,9 +17,7 @@ export type InterstateHudView = {
 };
 
 function clampStick(x: number, y: number): Stick {
-  const len = Math.hypot(x, y);
-  if (len > 1) return { x: x / len, y: y / len };
-  return { x, y };
+  return scaleStick(x, y);
 }
 
 /** Self-contained two-thumb HUD for Interstate Collapse only. */
@@ -57,6 +56,7 @@ export class InterstateHud {
     this.root.innerHTML = `
       <div class="top">
         <button type="button" data-role="menu">Menu</button>
+        <button type="button" class="speed-setting" data-sensitivity>Speed</button>
         <div class="copy">
           <p class="title">Interstate Collapse</p>
           <p class="obj"></p>
@@ -89,6 +89,7 @@ export class InterstateHud {
       </div>
     `;
     document.body.append(this.root);
+    bindSensitivity(this.root);
 
     this.hintEl = this.root.querySelector(".hint") as HTMLButtonElement;
     this.objEl = this.root.querySelector(".obj") as HTMLElement;

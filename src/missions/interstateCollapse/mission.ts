@@ -29,6 +29,9 @@ type Marker = {
 type Slab = {
   mesh: THREE.Mesh;
   health: number;
+  halfW: number;
+  halfD: number;
+  height: number;
   rubble: Rubble;
   beacon: Marker;
 };
@@ -121,6 +124,9 @@ export class InterstateCollapseMission {
   private safeZone = new THREE.Vector3(16, 0.08, 22);
   private pierZone = new THREE.Vector3(11.4, 0.08, 0);
   private lastPhase: Phase = "slabs";
+  private breakerStatus = "";
+  private recoveryStatus = "";
+  private toolPoint = new THREE.Vector3();
 
   private camRig = new CamRig();
   private camPos = new THREE.Vector3(18, 12, -28);
@@ -324,12 +330,12 @@ export class InterstateCollapseMission {
 
   private buildSlabsAndRubble(concrete: THREE.Material, rust: THREE.Material, steel: THREE.Material): void {
     const slabSpecs = [
-      { x: -3.7, z: -4.5, rot: 0.25, w: 5.4, h: 1.15, d: 2.4 },
-      { x: -3.5, z: 1.8, rot: -0.4, w: 4.8, h: 1.05, d: 2.2 },
-      { x: -3.9, z: 7.2, rot: 0.55, w: 5.1, h: 1.2, d: 2.3 },
+      { x: -3.7, z: -15, rot: 0.25, w: 5.4, h: 1.15, d: 2.4 },
+      { x: -3.5, z: -8, rot: -0.4, w: 4.8, h: 1.05, d: 2.2 },
+      { x: -3.9, z: 11, rot: 0.55, w: 5.1, h: 1.2, d: 2.3 },
     ];
     for (const s of slabSpecs) {
-      const mesh = box(s.w, s.h, s.d, concrete, s.x, s.h * 0.5 + 0.08, s.z);
+      const mesh = box(s.w, s.h, s.d, concrete.clone(), s.x, s.h * 0.5 + 0.08, s.z);
       mesh.rotation.y = s.rot;
       mesh.add(box(s.w * 0.85, 0.1, 0.16, rust, 0, s.h * 0.4, 0.6));
       mesh.add(box(s.w * 0.7, 0.1, 0.16, steel, 0, s.h * 0.35, -0.55));
@@ -339,15 +345,18 @@ export class InterstateCollapseMission {
       const slab: Slab = {
         mesh,
         health: 1,
+        halfW: s.w / 2,
+        halfD: s.d / 2,
+        height: s.h,
         rubble: pile,
         beacon: this.makeBeacon(mesh.position, 0xffc44a, 2.6, () => slab.health > 0 && this.phase() === "slabs"),
       };
       this.slabs.push(slab);
     }
     for (const p of [
-      { x: 0.4, z: -2, s: 1.5 },
-      { x: 3.2, z: 4.5, s: 1.7 },
-      { x: 1.2, z: 9, s: 1.4 },
+      { x: 0.4, z: -19, s: 1.5 },
+      { x: 3.2, z: 8, s: 1.7 },
+      { x: 1.2, z: 16, s: 1.4 },
     ]) {
       this.makeRubble(p.x, p.z, p.s, true);
     }
@@ -374,9 +383,9 @@ export class InterstateCollapseMission {
 
   private buildCars(): void {
     const spots = [
-      { x: -3.2, z: -8.5, rot: 0.2, color: 0x4a6ea8 },
-      { x: 1.6, z: 2.4, rot: -0.7, color: 0x8a3030 },
-      { x: -1.4, z: 11.2, rot: 2.4, color: 0xc4b070 },
+      { x: -3.2, z: -23, rot: 0.2, color: 0x4a6ea8 },
+      { x: 1.6, z: 21, rot: -0.7, color: 0x8a3030 },
+      { x: -1.4, z: 27, rot: 2.4, color: 0xc4b070 },
     ];
     for (const s of spots) {
       const mesh = this.makeCar(s.color);
@@ -479,19 +488,46 @@ export class InterstateCollapseMission {
       this.held.mesh.rotation.y = this.excavator.rotation.y + this.slew;
     }
     if (!active) return;
-    if (phase === "slabs" && this.hud.actionHeld && this.excavator.attachment === "rockbreaker") {
+    if (phase === "slabs" && this.excavator.attachment === "rockbreaker") {
+      // Match the physical chisel tip, not the attachment pivot.
+      const tip = this.excavator.attachmentMount.localToWorld(this.toolPoint.set(0, -1.31, 0.33));
+      let target: Slab | null = null;
+      let nearest = Infinity;
+      let contact = false;
       for (const slab of this.slabs) {
         if (slab.health <= 0) continue;
-        const d = Math.hypot(slab.mesh.position.x - _tmp.x, slab.mesh.position.z - _tmp.z);
-        if (d < 4.2 && Math.abs(_tmp.y - slab.mesh.position.y) < 4) {
-          slab.health = Math.max(0, slab.health - dt * 0.55);
-          slab.mesh.position.y = 0.6 + Math.sin(this.time * 28) * 0.06;
-          if (slab.health <= 0) {
-            slab.mesh.visible = false;
-            slab.beacon.mesh.visible = false;
-            slab.rubble.mesh.position.set(slab.mesh.position.x, 0.7, slab.mesh.position.z);
-            slab.rubble.mesh.visible = true;
-          }
+        const dx = tip.x - slab.mesh.position.x, dz = tip.z - slab.mesh.position.z;
+        const yaw = slab.mesh.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
+        const lx = c * dx - s * dz, lz = s * dx + c * dz;
+        const edge = Math.hypot(Math.max(0, Math.abs(lx) - slab.halfW * slab.mesh.scale.x),
+          Math.max(0, Math.abs(lz) - slab.halfD * slab.mesh.scale.z));
+        const top = 0.08 + slab.height * slab.mesh.scale.y;
+        const vertical = Math.abs(tip.y - top);
+        const distance = Math.hypot(edge, vertical);
+        if (distance < nearest) {
+          target = slab; nearest = distance; contact = edge < 0.65 && vertical < 1.25;
+        }
+      }
+      this.breakerStatus = target ? (contact ? "Contact" : "Align chisel") + " · slab " +
+        (this.slabs.indexOf(target) + 1) + " · " + Math.floor((1 - target.health) * 100) + "% broken" : "";
+      if (target && contact && this.hud.actionHeld) {
+        target.health = Math.max(0, target.health - dt * 0.78);
+        const h = target.health;
+        target.mesh.scale.set(0.78 + h * 0.22, 0.35 + h * 0.65, 0.78 + h * 0.22);
+        target.mesh.position.y = 0.08 + target.height * target.mesh.scale.y / 2;
+        const material = target.mesh.material as THREE.MeshStandardMaterial;
+        material.emissive.setHex(0xd18a32);
+        material.emissiveIntensity = 0.22 + Math.sin(this.time * 28) * 0.10;
+        if (h <= 0) {
+          target.mesh.visible = false;
+          target.beacon.mesh.visible = false;
+          target.rubble.mesh.visible = true;
+        }
+      }
+      // Each target has its own material so only the contacted slab flashes.
+      for (const slab of this.slabs) {
+        if (slab !== target || !contact || !this.hud.actionHeld) {
+          (slab.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
         }
       }
     }
@@ -504,14 +540,15 @@ export class InterstateCollapseMission {
       return;
     }
     if (this.excavator.attachment !== "hook") return;
-    this.excavator.attachmentMount.getWorldPosition(_tmp);
+    this.excavator.attachmentMount.localToWorld(_tmp.set(0, -0.68, 0.14));
+    this.recoveryStatus = "";
     if (phase === "cars") {
       let best: Car | null = null;
-      let bestD = 4.6;
+      let bestD = 2.0;
       for (const car of this.cars) {
         if (car.state !== "trapped") continue;
         const d = Math.hypot(car.mesh.position.x - _tmp.x, car.mesh.position.z - _tmp.z);
-        if (d < bestD && Math.abs(_tmp.y - car.mesh.position.y) < 5) {
+        if (d < bestD && Math.abs(_tmp.y - (car.mesh.position.y + 0.65)) < 1.5) {
           best = car;
           bestD = d;
         }
@@ -520,16 +557,16 @@ export class InterstateCollapseMission {
         best.state = "carried";
         this.held = best;
         best.beacon.mesh.visible = false;
-      }
+      } else this.recoveryStatus = "Move hook over the car and lower it.";
       return;
     }
     if (phase === "shore") {
       let best: Block | null = null;
-      let bestD = 4.4;
+      let bestD = 1.7;
       for (const block of this.blocks) {
         if (block.state !== "yard") continue;
         const d = Math.hypot(block.mesh.position.x - _tmp.x, block.mesh.position.z - _tmp.z);
-        if (d < bestD && Math.abs(_tmp.y - block.mesh.position.y) < 5) {
+        if (d < bestD && Math.abs(_tmp.y - (block.mesh.position.y + 0.55)) < 1.5) {
           best = block;
           bestD = d;
         }
@@ -538,33 +575,47 @@ export class InterstateCollapseMission {
         best.state = "carried";
         this.held = best;
         best.beacon.mesh.visible = false;
-      }
+      } else this.recoveryStatus = "Lower the hook over the shoring block.";
     }
   }
 
   private dropHeld(phase: Phase): void {
     if (!this.held) return;
     const item = this.held;
-    this.held = null;
     item.mesh.getWorldPosition(_tmp2);
+    this.recoveryStatus = "";
     if ("state" in item && this.cars.includes(item as Car)) {
       const car = item as Car;
       const d = Math.hypot(_tmp2.x - this.safeZone.x, _tmp2.z - this.safeZone.z);
-      if (d < 4.6) {
+      if (Math.abs(_tmp2.y - 0.55) > 1.25) {
+        this.recoveryStatus = "Lower the car near the ground before releasing.";
+        return;
+      }
+      const occupied = this.cars.some(c => c !== car && c.state === "safe" &&
+        Math.hypot(c.mesh.position.x - _tmp2.x, c.mesh.position.z - _tmp2.z) < 2.15);
+      if (d <= 3.3 && !occupied) {
         car.state = "safe";
-        const placed = this.cars.filter((c) => c.state === "safe").length;
-        car.mesh.position.set(this.safeZone.x + (placed - 2) * 2.4, 0.55, this.safeZone.z);
-        car.mesh.rotation.set(0, 0, 0);
+        car.mesh.position.set(_tmp2.x, 0.55, _tmp2.z);
+        this.held = null;
+      } else if (d <= 4.4) {
+        this.recoveryStatus = occupied ? "Leave space beside the parked car." : "Move farther inside the green zone.";
       } else {
         car.state = "trapped";
         car.mesh.position.set(_tmp2.x, 0.55, _tmp2.z);
         car.beacon.mesh.visible = true;
+        this.held = null;
+        this.recoveryStatus = "Car set down outside the safe zone.";
       }
       return;
     }
     const block = item as Block;
     const d = Math.hypot(_tmp2.x - this.pierZone.x, _tmp2.z - this.pierZone.z);
-    if (phase === "shore" && d < 3.6) {
+    if (Math.abs(_tmp2.y - 0.65) > 1.5) {
+      this.recoveryStatus = "Lower the block before releasing.";
+      return;
+    }
+    this.held = null;
+    if (phase === "shore" && d < 2.4) {
       block.state = "set";
       const n = this.blocks.filter((b) => b.state === "set").length;
       block.mesh.position.set(11.2, 0.7 + (n - 1) * 1.2, n === 1 ? -1.1 : 1.1);
@@ -590,14 +641,18 @@ export class InterstateCollapseMission {
     if (phase !== "rubble") return;
     this.dozer.blade.getWorldPosition(_tmp);
     _fwd.set(0, 0, 1).applyAxisAngle(UP, this.dozer.rotation.y);
-    const moving = active && this.hud.left.y > 0.12;
+    const moving = active && this.hud.left.y > 0.08;
     const bladeDown = this.pitch < 0.28;
     if (!moving || !bladeDown) return;
     for (const pile of this.rubble) {
       if (!pile.mesh.visible || pile.cleared) continue;
-      const d = Math.hypot(pile.mesh.position.x - _tmp.x, pile.mesh.position.z - _tmp.z);
-      if (d < 3.6 && Math.abs(_tmp.y - pile.mesh.position.y) < 2.4) {
-        pile.vel.addScaledVector(_fwd, 18 * dt);
+      const dx = pile.mesh.position.x - _tmp.x, dz = pile.mesh.position.z - _tmp.z;
+      const forward = dx * _fwd.x + dz * _fwd.z;
+      const lateral = Math.abs(dx * _fwd.z - dz * _fwd.x);
+      if (forward > -0.5 && forward < 2.4 && lateral < 2.8 && Math.abs(_tmp.y - pile.mesh.position.y) < 2.4) {
+        // Rubble follows blade speed while in contact; no unlimited acceleration.
+        const speed = this.hud.left.y * 9.2;
+        pile.vel.set(_fwd.x * speed, 0, _fwd.z * speed);
       }
     }
   }
@@ -606,7 +661,9 @@ export class InterstateCollapseMission {
     for (const pile of this.rubble) {
       if (!pile.mesh.visible || pile.cleared) continue;
       pile.mesh.position.addScaledVector(pile.vel, dt);
-      pile.vel.multiplyScalar(Math.exp(-2.2 * dt));
+      const speed = pile.vel.length();
+      // Strong dry friction: loose concrete settles quickly after contact ends.
+      if (speed > 0) pile.vel.multiplyScalar(Math.max(0, speed - 24 * dt) / speed);
       pile.mesh.position.x = THREE.MathUtils.clamp(pile.mesh.position.x, -30, 30);
       pile.mesh.position.z = THREE.MathUtils.clamp(pile.mesh.position.z, -70, 70);
       if (Math.abs(pile.mesh.position.x) >= SHOULDER) {
@@ -687,11 +744,11 @@ export class InterstateCollapseMission {
     if (this.ended) return;
     const phase = this.phase();
     const slabsLeft = this.slabs.filter((s) => s.health > 0).length;
-    const rubbleLeft = this.rubble.filter((r) => r.mesh.visible && !r.cleared).length;
+    const rubbleLeft = this.rubble.filter((r) => !r.cleared).length;
     const carsSafe = this.cars.filter((c) => c.state === "safe").length;
     const shores = this.blocks.filter((b) => b.state === "set").length;
     let objective: string;
-    if (phase === "slabs") objective = `Break the slabs blocking lane 1 — ${slabsLeft} left`;
+    if (phase === "slabs") objective = `Break slabs — ${slabsLeft} left${this.rig === "excavator" && this.breakerStatus ? " · " + this.breakerStatus : ""}`;
     else if (phase === "rubble") objective = `Push the rubble clear of the lanes — ${rubbleLeft} pile${rubbleLeft === 1 ? "" : "s"} left`;
     else if (phase === "cars") {
       objective = this.held && this.cars.includes(this.held as Car)
@@ -702,6 +759,7 @@ export class InterstateCollapseMission {
         ? "Set the shoring block in the ring at the cracked pier"
         : `Place shoring blocks at the cracked pier — ${shores} of ${this.blocks.length} set`;
     } else objective = "The interstate is open";
+    if ((phase === "cars" || phase === "shore") && this.recoveryStatus) objective += " · " + this.recoveryStatus;
     const carrying = !!this.held;
     this.hud.updateView({
       objective,
@@ -714,7 +772,7 @@ export class InterstateCollapseMission {
       showAction: phase !== "rubble" || carrying,
       showStick: this.rig === "excavator",
       meters: [
-        { label: "Slabs", value: 1 - slabsLeft / Math.max(1, this.slabs.length), tone: slabsLeft === 0 ? "good" : undefined },
+        { label: "Slabs", value: this.slabs.reduce((sum, s) => sum + 1 - s.health, 0) / Math.max(1, this.slabs.length), tone: slabsLeft === 0 ? "good" : undefined },
         { label: "Rubble", value: 1 - rubbleLeft / Math.max(1, this.rubble.length), tone: rubbleLeft === 0 ? "good" : undefined },
         { label: "Cars", value: carsSafe / this.cars.length, tone: carsSafe === this.cars.length ? "good" : undefined },
         { label: "Shore", value: shores / this.blocks.length, tone: shores === this.blocks.length ? "good" : undefined },

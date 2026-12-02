@@ -204,3 +204,15 @@
   #port-hud .meter i { height: 16px; }
   #port-hud .copy .obj { font-size: 18px; }
 }
+
+/* Keep mission progress legible without obscuring the work area. */
+#port-hud .col { width: min(190px, 46vw); gap: 4px; }
+#port-hud .meters { gap: 2px; }
+#port-hud .meter { padding: 3px 6px; border-radius: 4px; display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 4px; }
+#port-hud .meter span { font-size: 10px; margin: 0; letter-spacing: 0; }
+#port-hud .meter i { height: 6px; }
+#port-hud .hint { font-size: 12px; min-height: 32px; padding: 5px 7px; }
+#port-hud .copy { padding: 5px 8px; }
+#port-hud .copy .obj { font-size: 13px; }
+#port-hud .top { gap: 5px; }
+#port-hud button.speed-setting { font-size: 11px; padding: 0 7px; white-space: nowrap; }

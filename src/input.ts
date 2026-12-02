@@ -1,9 +1,8 @@
+import { scaleStick } from "./controlSensitivity";
 export type Stick = { x: number; y: number };
 
 function clampStick(x: number, y: number): Stick {
-  const len = Math.hypot(x, y);
-  if (len > 1) return { x: x / len, y: y / len };
-  return { x, y };
+  return scaleStick(x, y);
 }
 
 /** Dual-thumb virtual sticks plus on-screen buttons and a keyboard fallback. */
