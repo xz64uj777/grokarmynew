@@ -660,10 +660,10 @@ export class Game {
   }
 
   otherMission(): void {
-    if (this.end?.mission === "port") this.startAirfield();
-    else if (this.end?.mission === "interstate") this.startPortBlackout();
-    else if (this.end?.mission === "airfield") this.startLevee();
-    else this.startAirfield();
+    if (this.end?.mission === "levee") this.startAirfield();
+    else if (this.end?.mission === "airfield") this.startPortBlackout();
+    else if (this.end?.mission === "port") this.startInterstateCollapse();
+    else this.startLevee();
   }
 
   private focusGarage(): void {

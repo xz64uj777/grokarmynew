@@ -73,11 +73,13 @@ export function createAmphibiousDredger(): AmphibiousDredger {
   const cutterHead = pivot("cutterHead", 0, 0, 6.0);
   const head = cyl(0.7, 0.15, 1.1, 8, steel);
   head.rotation.x = Math.PI / 2;
-  cutterHead.add(head);
+  const rotor = new THREE.Group();
+  rotor.add(head);
+  cutterHead.add(rotor);
   for (let i = 0; i < 6; i++) {
     const tooth = box(0.12, 0.18, 0.4, mat(C.steelDark, 0.55, 0.4), 0, 0.62, 0.15);
     tooth.rotation.z = (i / 6) * Math.PI * 2;
-    cutterHead.add(tooth);
+    rotor.add(tooth);
   }
   cutterArm.add(cutterHead);
   group.cutterHead = cutterHead;
@@ -86,7 +88,7 @@ export function createAmphibiousDredger(): AmphibiousDredger {
     cutterArm.rotation.x = clamp(radians, -0.2, 1.1);
   };
   group.spinCutter = (delta: number) => {
-    cutterHead.rotation.z += delta * 6;
+    rotor.rotation.z += delta * 6;
   };
   group.setArm(0.45);
 

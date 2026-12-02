@@ -8,6 +8,7 @@ import {
 import { CamRig, type CamView } from "../../cam";
 import { C, mat } from "../../machines/shared";
 import { PortHud } from "./hud";
+import { BARGE, SPANS, canUnload, distanceToBarge, distanceToSpan, salvageSlot } from "./salvage";
 
 export type PortResult = {
   won: boolean;
@@ -22,6 +23,10 @@ type SpanPiece = {
   mesh: THREE.Mesh;
   held: boolean;
   cleared: boolean;
+  marker: THREE.Mesh;
+  width: number;
+  height: number;
+  depth: number;
 };
 
 type SiltMound = {
@@ -38,7 +43,7 @@ type Generator = {
   vel: THREE.Vector3;
 };
 
-const LIMIT = 165;
+const LIMIT = 240;
 const UP = new THREE.Vector3(0, 1, 0);
 const _fwd = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
@@ -76,7 +81,7 @@ export class PortBlackoutMission {
   private rig: Rig = "dredger";
   private elapsed = 0;
   private ended = false;
-  private hint = "The current will push the dredger. Cut the silt, then lift the span pieces onto the barge.";
+  private hint = "Lower the arm to cut silt. Orange arrows mark all 4 bridge pieces. Deliver them to the green SALVAGE barge.";
   private time = 0;
 
   private dredger: AmphibiousDredger;
@@ -113,6 +118,8 @@ export class PortBlackoutMission {
   private camPos = new THREE.Vector3(8, 10, -18);
   private camLook = new THREE.Vector3();
   private heldPiece: SpanPiece | null = null;
+  private bargeMarker = new THREE.Group();
+  private unloadReady = false;
   private current = new THREE.Vector3(0, 0, -1.7);
   private wind = new THREE.Vector3();
 
@@ -155,7 +162,7 @@ export class PortBlackoutMission {
       this.hint =
         this.rig === "heli"
           ? "Hook a generator and lower it gently onto a pad. A hard set-down will wreck it."
-          : "Lower the cutter into the silt, then grab a span piece and drop it on the barge.";
+          : "Orange arrows mark bridge pieces. Raise the loaded arm, then approach the green salvage barge.";
     }
     this.time += dt;
     this.elapsed += dt;
@@ -164,6 +171,7 @@ export class PortBlackoutMission {
     this.updateDredger(dt);
     this.updateHeli(dt);
     this.updateSling(dt);
+    this.updateSalvageMarkers();
     this.updateLights(dt);
     this.followCam(dt);
     this.checkEnd();
@@ -248,13 +256,23 @@ export class PortBlackoutMission {
     this.scene.add(box(14, 1.4, 7, concrete, -16, 8.5, 0));
     this.scene.add(box(3, 0.5, 6, rust, 12, 8.2, 0.4));
     this.scene.add(box(3, 0.5, 6, rust, -8, 8.0, -0.3));
-    const stub = box(6, 0.7, 2.2, steel, 8, 0.9, 1);
-    stub.rotation.z = 0.4;
-    this.scene.add(stub);
-
-    const barge = box(10, 1.2, 16, std(0x4a4e42), 18, 0.5, -22);
+    // All four detached bridge sections are built by buildWreckage.
+    const barge = box(BARGE.halfWidth * 2, 1.2, BARGE.halfLength * 2, std(0x4a4e42), BARGE.x, 0.5, BARGE.z);
     this.scene.add(barge);
-    this.scene.add(box(9.2, 0.08, 15, std(0xf0c400), 18, 1.14, -22));
+    this.scene.add(box(9.2, 0.08, 15, new THREE.MeshBasicMaterial({ color: 0x356b49 }), BARGE.x, 1.14, BARGE.z));
+    const green = new THREE.MeshBasicMaterial({ color: 0x79ff9b, fog: false });
+    // Bright deck outline and a tall downward arrow visible even at night.
+    for (const side of [-1, 1]) {
+      this.bargeMarker.add(box(0.22, 0.12, 16, green, side * 4.9, 1.25, 0));
+      this.bargeMarker.add(box(10, 0.12, 0.22, green, 0, 1.25, side * 7.9));
+      this.bargeMarker.add(box(0.18, 4.6, 0.18, green, side * 4.7, 3.5, -7.5));
+    }
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.6, 4), green);
+    arrow.rotation.z = Math.PI;
+    arrow.position.y = 8;
+    this.bargeMarker.add(arrow, box(0.7, 2.4, 0.7, green, 0, 10, 0));
+    this.bargeMarker.position.set(BARGE.x, 0, BARGE.z);
+    this.scene.add(this.bargeMarker);
 
     this.buildBuildings(dark, concrete);
     this.buildWreckage(concrete, steel, rust);
@@ -328,18 +346,17 @@ export class PortBlackoutMission {
       this.silt.push({ mesh, health: 1, max: 1 });
     }
 
-    const specs = [
-      { x: 1, z: 0.5, rot: 0.3, w: 8, h: 1.3, d: 2.2 },
-      { x: -3, z: 6, rot: -0.7, w: 6.5, h: 1.1, d: 1.8 },
-      { x: 3.5, z: -6, rot: 1.1, w: 7.2, h: 1.2, d: 2 },
-    ];
-    for (const s of specs) {
+    for (const s of SPANS) {
       const mesh = box(s.w, s.h, s.d, concrete, s.x, 0.7, s.z);
       mesh.rotation.y = s.rot;
       mesh.add(box(s.w * 0.9, 0.12, 0.18, rust, 0, 0.5, 0.7));
       mesh.add(box(s.w * 0.9, 0.12, 0.18, steel, 0, 0.5, -0.7));
       this.scene.add(mesh);
-      this.pieces.push({ mesh, held: false, cleared: false });
+      const marker = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.35, 4), new THREE.MeshBasicMaterial({ color: 0xffa62b, fog: false }));
+      marker.rotation.z = Math.PI;
+      marker.position.set(s.x, 4, s.z);
+      this.scene.add(marker);
+      this.pieces.push({ mesh, held: false, cleared: false, marker, width: s.w, height: s.h, depth: s.d });
     }
   }
 
@@ -440,33 +457,35 @@ export class PortBlackoutMission {
     }
     this.dredger.spinCutter(dt * (cutting ? 8 : 1.2));
 
+    this.unloadReady = !!this.heldPiece && canUnload(_tmp.x, _tmp.z);
     if (this.heldPiece) {
       if (active && this.hud.actionPressed) {
-        this.scene.attach(this.heldPiece.mesh);
-        this.heldPiece.mesh.position.y = Math.max(0.7, this.heldPiece.mesh.position.y);
-        const onBarge =
-          this.heldPiece.mesh.position.x > 13 &&
-          this.heldPiece.mesh.position.x < 24 &&
-          this.heldPiece.mesh.position.z > -30 &&
-          this.heldPiece.mesh.position.z < -14;
-        const onQuay = this.heldPiece.mesh.position.x > 20;
-        if (onBarge || onQuay) {
-          this.heldPiece.cleared = true;
-          this.heldPiece.mesh.position.y = 1.5;
+        if (!this.unloadReady) {
+          this.hint = "Not at the barge yet. Keep the load and steer toward the green arrow.";
+        } else {
+          const piece = this.heldPiece;
+          const slot = salvageSlot(this.pieces.filter((p) => p.cleared).length);
+          this.scene.attach(piece.mesh);
+          piece.mesh.position.set(slot.x, BARGE.deckY + piece.height / 2, slot.z);
+          piece.mesh.rotation.set(0, slot.yaw, 0);
+          piece.cleared = true;
+          piece.held = false;
+          this.heldPiece = null;
+          this.unloadReady = false;
+          this.hint = "Bridge section safely delivered. Follow the orange arrows for the next one.";
         }
-        this.heldPiece.held = false;
-        this.heldPiece = null;
       }
     } else if (active && this.hud.actionPressed) {
       let best: SpanPiece | null = null;
-      let bestD = 5.5;
+      let bestD = Infinity;
       for (const piece of this.pieces) {
         if (piece.held || piece.cleared) continue;
-        piece.mesh.getWorldPosition(_tmp2);
-        const d = Math.hypot(_tmp.x - _tmp2.x, _tmp.z - _tmp2.z);
-        if (d < bestD && Math.abs(_tmp.y - _tmp2.y) < 6) {
+        const p = piece.mesh.position;
+        const edge = distanceToSpan(_tmp.x, _tmp.z, p.x, p.z, piece.mesh.rotation.y, piece.width, piece.depth);
+        const score = edge + Math.hypot(_tmp.x - p.x, _tmp.z - p.z) * 0.04;
+        if (edge <= 4.5 && Math.abs(_tmp.y - p.y) <= 7 && score < bestD) {
           best = piece;
-          bestD = d;
+          bestD = score;
         }
       }
       if (best) {
@@ -475,6 +494,20 @@ export class PortBlackoutMission {
         best.mesh.rotation.set(0, 0, 0);
         best.held = true;
         this.heldPiece = best;
+        this.hint = "Loaded! Raise the arm and take the section to the green salvage barge.";
+      } else {
+        this.hint = "Move the cutter closer to an orange-marked bridge section, then tap Grab.";
+      }
+    }
+  }
+
+  private updateSalvageMarkers(): void {
+    const show = this.rig === "dredger";
+    this.bargeMarker.visible = show;
+    for (const piece of this.pieces) {
+      piece.marker.visible = show && !piece.held && !piece.cleared;
+      if (piece.marker.visible) {
+        piece.marker.position.set(piece.mesh.position.x, 4 + Math.sin(this.time * 3) * 0.35, piece.mesh.position.z);
       }
     }
   }
@@ -692,7 +725,8 @@ export class PortBlackoutMission {
     const left = LIMIT - this.time;
     const clear = this.channelClear();
     const lit = this.placedCount() >= 2;
-    if (clear && lit) {
+    // Give players a chance to power the third pad before ending for partial credit.
+    if (clear && (this.placedCount() >= 3 || (left <= 0 && lit))) {
       const full = this.placedCount() >= 3;
       let stars = 1;
       if (full) stars += 1;
@@ -738,9 +772,14 @@ export class PortBlackoutMission {
     const timeTone = left < 30 ? "bad" : left < 60 ? "warn" : undefined;
     let objective: string;
     if (this.rig === "dredger") {
-      if (siltLeft) objective = `Cut silt in the channel — ${siltLeft} pile${siltLeft === 1 ? "" : "s"} left`;
-      else if (piecesLeft) objective = this.heldPiece ? "Drop the span piece on the barge" : "Grab a span piece and lift it onto the barge";
-      else objective = "Channel is clear — fly the generators in";
+      if (this.heldPiece) {
+        const distance = Math.ceil(distanceToBarge(_tmp.x, _tmp.z));
+        objective = this.unloadReady
+          ? "SALVAGE BARGE — tap Unload now"
+          : `Follow GREEN arrow to salvage barge — ${distance} m from cutter`;
+      } else if (siltLeft) objective = `Cut silt — ${siltLeft} left · bridge ${this.pieces.length - piecesLeft}/${this.pieces.length}`;
+      else if (piecesLeft) objective = `Grab ORANGE-marked bridge sections — ${this.pieces.length - piecesLeft}/${this.pieces.length} delivered`;
+      else objective = "Channel is clear — switch to helicopter";
     } else if (placed >= 3) {
       objective = "Harbor power is up — finish any remaining channel work";
     } else if (this.load) {
@@ -751,13 +790,14 @@ export class PortBlackoutMission {
     this.hud.updateView({
       objective,
       hint: this.hint,
-      action: this.rig === "dredger" ? (this.heldPiece ? "Drop" : "Grab") : this.load ? "Release" : "Hook",
+      action: this.rig === "dredger" ? (this.heldPiece ? (this.unloadReady ? "Unload" : "Carry to barge") : "Grab") : this.load ? "Release" : "Hook",
       swap: this.rig === "dredger" ? "Helicopter" : "Dredger",
       cam: this.camRig.view,
       leftLabel: this.rig === "dredger" ? "Drive" : "Fly",
       rightMode: this.rig === "dredger" ? "arm" : "heli",
       meters: [
         { label: "Channel", value: channel, tone: channel >= 1 ? "good" : undefined },
+        { label: `Bridge ${this.pieces.length - piecesLeft}/${this.pieces.length}`, value: pieceProg, tone: piecesLeft === 0 ? "good" : undefined },
         { label: "Power", value: placed / 3, tone: placed >= 2 ? "good" : undefined },
         { label: "Time", value: left / LIMIT, tone: timeTone },
       ],

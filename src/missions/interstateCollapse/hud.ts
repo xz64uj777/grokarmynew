@@ -124,6 +124,7 @@ export class InterstateHud {
       const up = () => set(false);
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", up);
+      el.addEventListener("lostpointercapture", up);
     };
     hold(this.actionEl, (on) => {
       this.actionButtonDown = on;
@@ -158,6 +159,8 @@ export class InterstateHud {
     };
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.resetControls);
+    document.addEventListener("visibilitychange", this.onVisibility);
   }
 
   updateView(view: InterstateHudView): void {
@@ -175,20 +178,29 @@ export class InterstateHud {
     this.rightLabel.hidden = arm;
     if (!arm) this.rightLabel.textContent = "Lift · Tilt";
     this.stickRow.hidden = !view.showStick;
-    this.metersEl.replaceChildren();
-    for (const meter of view.meters) {
-      const wrap = document.createElement("div");
-      wrap.className = "meter";
-      const label = document.createElement("span");
-      label.textContent = meter.label;
-      const track = document.createElement("i");
-      const bar = document.createElement("b");
-      if (meter.tone) bar.className = meter.tone;
-      bar.style.width = `${Math.round(Math.max(0, Math.min(1, meter.value)) * 100)}%`;
-      track.append(bar);
-      wrap.append(label, track);
-      this.metersEl.append(wrap);
+    if (this.metersEl.children.length !== view.meters.length) {
+      this.metersEl.replaceChildren();
+      for (const _meter of view.meters) {
+        const wrap = document.createElement("div");
+        wrap.className = "meter";
+        const label = document.createElement("span");
+        const track = document.createElement("i");
+        const bar = document.createElement("b");
+        track.append(bar);
+        wrap.append(label, track);
+        this.metersEl.append(wrap);
+      }
     }
+    view.meters.forEach((meter, index) => {
+      const wrap = this.metersEl.children[index];
+      const label = wrap.querySelector("span");
+      const bar = wrap.querySelector("b");
+      if (label && label.textContent !== meter.label) label.textContent = meter.label;
+      if (bar) {
+        bar.className = meter.tone ?? "";
+        bar.style.width = `${Math.round(Math.max(0, Math.min(1, meter.value)) * 100)}%`;
+      }
+    });
   }
 
   poll(): void {
@@ -217,9 +229,25 @@ export class InterstateHud {
     this.menuPressed = false;
   }
 
+  private onVisibility = (): void => { if (document.hidden) this.resetControls(); };
+
+  private resetControls = (): void => {
+    this.keys.clear();
+    this.pointers.clear();
+    this.left.x = this.left.y = this.right.x = this.right.y = 0;
+    this.actionHeld = this.actionPressed = this.switchPressed = this.menuPressed = false;
+    this.actionButtonDown = false;
+    this.stickIn = this.stickOut = this.stickInButton = this.stickOutButton = false;
+    this.root.querySelectorAll(".stick i").forEach((el) => {
+      if (el instanceof HTMLElement) el.style.transform = "";
+    });
+  };
+
   dispose(): void {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.resetControls);
+    document.removeEventListener("visibilitychange", this.onVisibility);
     this.root.remove();
   }
 
@@ -251,6 +279,7 @@ export class InterstateHud {
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
+    el.addEventListener("lostpointercapture", end);
   }
 
   private moveStick(side: "left" | "right", el: HTMLElement, event: PointerEvent): void {

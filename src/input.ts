@@ -45,6 +45,7 @@ export class Input {
       };
       el.addEventListener("pointerup", end);
       el.addEventListener("pointercancel", end);
+      el.addEventListener("lostpointercapture", end);
     };
     bindStick(leftEl, "left");
     bindStick(rightEl, "right");
@@ -60,6 +61,8 @@ export class Input {
     window.addEventListener("keyup", (event) => {
       this.keys.delete(event.key.toLowerCase());
     });
+    window.addEventListener("blur", () => this.reset());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.reset(); });
   }
 
   bindButtons(opts: {
@@ -82,6 +85,7 @@ export class Input {
       const up = () => set(false);
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", up);
+      el.addEventListener("lostpointercapture", up);
     };
     hold(opts.action, (pressed) => {
       this.actionButtonDown = pressed;
@@ -97,6 +101,20 @@ export class Input {
     });
     hold(opts.stickOut, (pressed) => {
       this.stickOutButton = pressed;
+    });
+  }
+
+  reset(): void {
+    this.keys.clear();
+    this.pointers.clear();
+    this.left = { x: 0, y: 0 };
+    this.right = { x: 0, y: 0 };
+    this.actionHeld = this.actionPressed = this.switchPressed = false;
+    this.stickIn = this.stickOut = false;
+    this.actionButtonDown = this.stickInButton = this.stickOutButton = false;
+    this.queuedAction = this.queuedSwitch = false;
+    document.querySelectorAll("#stick-left i, #stick-right i").forEach((el) => {
+      if (el instanceof HTMLElement) el.style.transform = "";
     });
   }
 

@@ -73,7 +73,36 @@ must("#btn-other").addEventListener("click", () => game.otherMission());
 must("#btn-end-menu").addEventListener("click", () => game.showMenu());
 hudHint.addEventListener("click", () => game.dismissHint());
 
-game.onChange = syncUi;
+const missionNames = new Map<string, string>();
+menu.querySelectorAll<HTMLButtonElement>("button[data-go]").forEach((button) => {
+  if (button.dataset.go && button.dataset.go !== "garage") missionNames.set(button.dataset.go, button.textContent ?? "");
+});
+let bestStars: Record<string, number> = {};
+try {
+  const saved: unknown = JSON.parse(localStorage.getItem("corps-command-medals") ?? "{}");
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+    for (const key of missionNames.keys()) {
+      const value = (saved as Record<string, unknown>)[key];
+      if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) bestStars[key] = value;
+    }
+  }
+} catch { /* Private mode or unavailable storage: play remains available. */ }
+function refreshMedals(): void {
+  menu.querySelectorAll<HTMLButtonElement>("button[data-go]").forEach((button) => {
+    const key = button.dataset.go ?? "";
+    const name = missionNames.get(key);
+    if (!name) return;
+    const stars = bestStars[key] ?? 0;
+    button.textContent = stars ? `${name} · ${"★".repeat(stars)}${"☆".repeat(3 - stars)}` : name;
+  });
+}
+refreshMedals();
+
+let lastMode = game.mode;
+game.onChange = () => {
+  if (game.mode !== lastMode) { input.reset(); lastMode = game.mode; }
+  syncUi();
+};
 syncUi();
 
 function syncUi(): void {
@@ -90,6 +119,11 @@ function syncUi(): void {
   }
 
   if (mode === "end" && game.end) {
+    if (game.end.won && game.end.stars > (bestStars[game.end.mission] ?? 0)) {
+      bestStars[game.end.mission] = game.end.stars;
+      try { localStorage.setItem("corps-command-medals", JSON.stringify(bestStars)); } catch { /* Storage unavailable. */ }
+      refreshMedals();
+    }
     endKicker.textContent = game.end.won ? "Mission complete" : "Mission failed";
     endTitle.textContent = game.end.title;
     endBody.textContent = game.end.body;
