@@ -33,7 +33,7 @@ type SlabPiece = {
   halfD: number;
   height: number;
   crack: THREE.Line;
-  rubble: Rubble;
+  rubble: [Rubble, Rubble];
 };
 
 type Slab = {
@@ -345,7 +345,7 @@ export class InterstateCollapseMission {
     const slabSpecs = [
       { x: -3.7, z: -15, rot: 0.25, w: 5.4, h: 1.15, d: 2.4 },
       { x: -3.5, z: -10, rot: -0.4, w: 4.8, h: 1.05, d: 2.2 },
-      { x: -3.9, z: 11, rot: 0.55, w: 5.1, h: 1.2, d: 2.3 },
+      { x: -3.9, z: 13, rot: 0.55, w: 5.1, h: 1.2, d: 2.3 },
     ];
     for (const s of slabSpecs) {
       const mesh = new THREE.Group();
@@ -373,9 +373,13 @@ export class InterstateCollapseMission {
         crack.visible = false;
         part.add(crack);
         mesh.add(part);
-        const rubble = this.makeRubble(
-          s.x + offset * Math.cos(s.rot), s.z - offset * Math.sin(s.rot), 1.0, false,
-        );
+        // Each section fractures along its depth into two independently movable chunks.
+        const cx = s.x + offset * Math.cos(s.rot);
+        const cz = s.z - offset * Math.sin(s.rot);
+        const rubble: [Rubble, Rubble] = [
+          this.makeRubble(cx - Math.sin(s.rot) * s.d * 0.27, cz - Math.cos(s.rot) * s.d * 0.27, 1, false, new THREE.Vector3(width * 0.92, s.h * 0.83, s.d * 0.49), s.rot - 0.12),
+          this.makeRubble(cx + Math.sin(s.rot) * s.d * 0.27, cz + Math.cos(s.rot) * s.d * 0.27, 1, false, new THREE.Vector3(width * 0.90, s.h * 0.78, s.d * 0.48), s.rot + 0.18),
+        ];
         pieces.push({ mesh: part, health: 1, halfW: width / 2, halfD: s.d / 2, height: s.h, crack, rubble });
       }
       const slab: Slab = {
@@ -393,9 +397,31 @@ export class InterstateCollapseMission {
     }
   }
 
-  private makeRubble(x: number, z: number, scale: number, visible: boolean): Rubble {
+  private makeRubble(x: number, z: number, scale: number, visible: boolean, fragment?: THREE.Vector3, yaw = 0): Rubble {
     const mesh = new THREE.Group();
     const matR = std(0x8a8478);
+    if (fragment) {
+      // Angular, jagged concrete retaining most of the original slab volume.
+      const shape = new THREE.Shape();
+      const w = fragment.x / 2, d = fragment.z / 2;
+      shape.moveTo(-w, -d * 0.75);
+      shape.lineTo(-w * 0.66, -d);
+      shape.lineTo(w * 0.84, -d * 0.80);
+      shape.lineTo(w, d * 0.35);
+      shape.lineTo(w * 0.54, d);
+      shape.lineTo(-w * 0.88, d * 0.68);
+      shape.closePath();
+      const rock = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {
+        depth: fragment.y * 0.83, bevelEnabled: true, bevelThickness: fragment.y * 0.08,
+        bevelSize: Math.min(w, d) * 0.12, bevelSegments: 1, steps: 1,
+      }), matR);
+      rock.rotation.x = -Math.PI / 2;
+      rock.position.y = fragment.y * 0.08;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      mesh.rotation.y = yaw;
+      mesh.add(rock);
+    } else {
     const geometry = new THREE.DodecahedronGeometry(1, 0);
     for (const [i, spec] of [
       [-0.46, -0.36, 0.46], [0.39, -0.22, 0.39],
@@ -409,6 +435,7 @@ export class InterstateCollapseMission {
       chunk.castShadow = true;
       chunk.receiveShadow = true;
       mesh.add(chunk);
+    }
     }
     mesh.position.set(x, 0.12, z);
     mesh.visible = visible;
@@ -591,16 +618,21 @@ export class InterstateCollapseMission {
         (this.slabs.indexOf(target) + 1) + " · " + Math.floor((1 - target.health) * 100) + "% broken" : "";
       if (target && piece && contact && this.hud.actionHeld) {
         const previous = piece.health;
-        piece.health = Math.max(0, piece.health - dt * 1.65);
+        piece.health = Math.max(0, piece.health - dt * 0.95);
         piece.crack.visible = piece.health < 0.80;
         const material = piece.mesh.material as THREE.MeshStandardMaterial;
         material.emissive.setHex(0xd18a32);
         material.emissiveIntensity = 0.12 + Math.sin(this.time * 28) * 0.06;
-        if (previous >= 0.80 && piece.health < 0.80) this.scatterChips(tip);
+        if ((previous >= 0.80 && piece.health < 0.80) || (previous >= 0.45 && piece.health < 0.45)) this.scatterChips(tip);
         if (piece.health <= 0) {
           this.scatterChips(tip);
           piece.mesh.visible = false;
-          piece.rubble.mesh.visible = true;
+          const yaw = target.mesh.rotation.y;
+          for (const [i, chunk] of piece.rubble.entries()) {
+            const sign = i === 0 ? -1 : 1;
+            chunk.mesh.visible = true;
+            chunk.vel.set(Math.sin(yaw) * sign * 4.0, 0, Math.cos(yaw) * sign * 4.0);
+          }
         }
         target.health = target.pieces.reduce((sum, part) => sum + part.health, 0) / target.pieces.length;
         if (target.health <= 0) target.beacon.mesh.visible = false;
@@ -837,7 +869,7 @@ export class InterstateCollapseMission {
     const shores = this.blocks.filter((b) => b.state === "set").length;
     let objective: string;
     if (phase === "slabs") objective = `Break slabs — ${slabsLeft} left${this.rig === "excavator" && this.breakerStatus ? " · " + this.breakerStatus : ""}`;
-    else if (phase === "rubble") objective = `Push the rubble clear of the lanes — ${rubbleLeft} pile${rubbleLeft === 1 ? "" : "s"} left`;
+    else if (phase === "rubble") objective = `Push the rubble clear of the lanes — ${rubbleLeft} piece${rubbleLeft === 1 ? "" : "s"} left`;
     else if (phase === "cars") {
       objective = this.held && this.cars.includes(this.held as Car)
         ? "Set the car in the green safe zone"
