@@ -1,3 +1,4 @@
+import type { MachineSound, MachineKind } from "../../audio";
 import * as THREE from "three";
 import { CamRig, type CamView } from "../../cam";
 import type { Input } from "../../input";
@@ -56,6 +57,8 @@ export class EarthworksMission {
   private slew=0;
   private stick=.85;
   private bedTilt=0;
+  private dumpPhase: "idle" | "raise" | "hold" | "lower" = "idle";
+  private dumpHold=0;
   private loaded=false;
   private dumped=0;
   private dug=0;
@@ -105,8 +108,9 @@ export class EarthworksMission {
       const b=block(1.7,.7+(i%3)*.3,1.5,0x9b7c52,this.digZone.x+(i%4-1.5)*2,.45,this.digZone.z+(Math.floor(i/4)-1)*2);
       b.rotation.y=i*.3;this.digBlocks.push(b);scene.add(b);
     }
+    const depositZone=dam?this.fillZone:this.pumpZone;
     for(let i=0;i<6;i++){
-      const b=block(1.8,.75,2.4,0x96876b,this.fillZone.x+(i%3-1)*2,.36,this.fillZone.z+(Math.floor(i/3)-.5)*2.5);
+      const b=block(1.8,.75,2.4,0x96876b,depositZone.x+(i%3-1)*2,.36,depositZone.z+(Math.floor(i/3)-.5)*2.5);
       b.visible=false;this.fillBlocks.push(b);scene.add(b);
     }
     this.excavator.position.set(-8,0,1);this.dozer.position.set(8,0,1);this.truck.g.position.set(-8,0,-11);
@@ -121,6 +125,11 @@ export class EarthworksMission {
   orbitCam(dx:number,dy:number){this.cam.orbit(dx,dy);}
   zoomCam(scale:number){this.cam.zoom(scale);}
   camLabel():CamView{return this.cam.view;}
+  soundState(input:Input):MachineSound {
+    const kinds:MachineKind[]=["excavator","dozer","truck","pump"];
+    const work=Math.max(Math.hypot(input.right.x,input.right.y),input.stickIn||input.stickOut||input.actionHeld?1:0,this.active===2&&this.dumpPhase!=="idle"?1:0);
+    return {kind:kinds[this.active],drive:this.active===3?0:Math.max(Math.abs(this.speed)/9,Math.hypot(input.left.x,input.left.y)),work,running:this.active!==3||this.pumping};
+  }
   dispose(){for(const t of this.textures)t.dispose();}
   update(input:Input,dt:number){
     if(this.finished)return;
@@ -128,9 +137,9 @@ export class EarthworksMission {
     if(input.switchPressed){this.active=(this.active+1)%this.machines.length;this.speed=0;this.cam.clampHook(this.active===0);}
     const rig=this.machines[this.active];
     if(this.active!==3){
-      const target=input.left.y*(this.active===2?9:5.2);
+      const target=this.active===2&&this.dumpPhase!=="idle"?0:input.left.y*(this.active===2?(this.loaded?6.6:9):5.2);
       this.speed+=(target-this.speed)*Math.min(1,dt*(Math.abs(target)>0?3:7));
-      rig.rotation.y+=input.left.x*dt*(this.active===2?1.5:1.9);
+      if(this.active!==2||this.dumpPhase==="idle")rig.rotation.y+=input.left.x*dt*(this.active===2?1.5:1.9)*(this.active===2 && this.loaded ? .78 : 1);
       rig.position.x=clamp(rig.position.x+Math.sin(rig.rotation.y)*this.speed*dt,-38,38);
       rig.position.z=clamp(rig.position.z+Math.cos(rig.rotation.y)*this.speed*dt,-36,36);
     }
@@ -145,15 +154,26 @@ export class EarthworksMission {
       this.dozer.setBladePitch(this.blade);this.dozer.setBladeTilt(input.right.x*.2);
       if(near(rig.position,this.fillZone)&&this.dumped>0&&this.blade<.08&&Math.abs(this.speed)>.35)
         this.graded=clamp(this.graded+dt/12,0,this.dumped/3);
-    } else if(this.active===2&&input.actionPressed){
+    } else if(this.active===2&&input.actionPressed&&this.dumpPhase==="idle"){
       if(!this.loaded&&this.dumped<3&&near(rig.position,this.stockZone)&&(this.job==="dam"||this.dug>=1)){
         this.loaded=true;this.truck.load.visible=true;
       }else if(this.loaded&&near(rig.position,this.job==="dam"?this.fillZone:this.pumpZone)&&Math.abs(this.speed)<1){
-        this.loaded=false;this.truck.load.visible=false;this.dumped++;this.bedTilt=.85;
-        this.fillBlocks.forEach((b,i)=>b.visible=i<this.dumped*2);
+        this.dumpPhase="raise";this.speed=0;
       }
     }else if(this.active===3&&input.actionPressed){this.pumping=!this.pumping;this.pump.setRunning(this.pumping);}
-    this.bedTilt=Math.max(0,this.bedTilt-dt*.55);this.truck.bed.rotation.x=-this.bedTilt;
+    if(this.dumpPhase==="raise"){
+      this.bedTilt=Math.min(.85,this.bedTilt+dt*.55);
+      if(this.bedTilt>=.85){
+        this.loaded=false;this.truck.load.visible=false;this.dumped++;
+        this.fillBlocks.forEach((b,i)=>b.visible=i<this.dumped*2);
+        this.dumpPhase="hold";this.dumpHold=.45;
+      }
+    }else if(this.dumpPhase==="hold"){
+      this.dumpHold-=dt;if(this.dumpHold<=0)this.dumpPhase="lower";
+    }else if(this.dumpPhase==="lower"){
+      this.bedTilt=Math.max(0,this.bedTilt-dt*.55);if(this.bedTilt===0)this.dumpPhase="idle";
+    }
+    this.truck.bed.rotation.x=-this.bedTilt;
     if(this.job==="dam"){
       this.waterLevel=clamp(this.waterLevel+dt*(.0035-.004*this.dug-.003*this.graded-(this.pumping ? .009 : 0)));
       this.water.scale.set(1+this.waterLevel*.65,.35+this.waterLevel*.9,1);
@@ -163,7 +183,7 @@ export class EarthworksMission {
     this.refresh();
     this.lookPoint.copy(rig.position);this.lookPoint.y=1.5;
     this.cam.place({camera:this.camera,pos:this.camPos,look:this.lookPoint,machineYaw:rig.rotation.y,dt,span:1.3});
-    const won=this.dug>=1&&this.dumped>=3&&this.graded>=1&&(this.job!=="dam"||this.waterLevel<=.12&&this.pumping);
+    const won=this.dug>=1&&this.dumped>=3&&this.graded>=1&&this.dumpPhase==="idle"&&(this.job!=="dam"||this.waterLevel<=.12&&this.pumping);
     if(won||this.elapsed>=360||this.waterLevel>=1){
       this.finished=true;this.pump.setRunning(false);
       this.onEnd?.({won,title:won?(this.job==="dam"?"Dam stabilized":"Pass reopened"):"Operation incomplete",
@@ -177,7 +197,8 @@ export class EarthworksMission {
     this.hud.showAction=this.active!==1;
     if(this.active===0){this.hud.action="Hold Dig";this.hud.objective=this.dug>=1?"Excavation complete. Switch to truck.":near(rig.position,this.digZone)?"Hold Dig inside the orange zone.":"Drive excavator to orange excavation zone.";}
     if(this.active===1){this.hud.objective=this.dumped===0?"Deliver material with truck first.":this.graded>=1?"Grading complete.": "Lower blade with right stick and drive across green zone.";}
-    if(this.active===2){this.hud.action=this.loaded?"Dump":"Load";this.hud.objective=this.dumped>=3?"All three loads delivered. Switch to dozer.":this.loaded?(dam?"Drive to green berm, stop and dump.":"Drive to blue debris dump, stop and dump."):(dam||this.dug>=1?"Drive to blue load zone and tap Load.":"Clear slide with excavator first.");}
+    if(this.active===2){this.hud.showAction=this.dumpPhase==="idle";this.hud.action=this.loaded?"Dump":"Load";this.hud.objective=this.dumped>=3?"All three loads delivered. Switch to dozer.":this.loaded?(dam?"Drive to green berm, stop and dump.":"Drive to blue debris dump, stop and dump."):(dam||this.dug>=1?"Drive to blue load zone and tap Load.":"Clear slide with excavator first.");}
+    if(this.active===2&&this.dumpPhase!=="idle")this.hud.objective="Dump cycle in progress. Wait for the bed to lower.";
     if(this.active===3){this.hud.action=this.pumping?"Stop Pump":"Start Pump";this.hud.objective=this.pumping?"Pump running. Complete the channel and berm to reduce flood risk.":"Start emergency pump; switch back to other machines.";}
     this.hud.meters[0].value=this.dug;this.hud.meters[1].value=this.dumped/3;this.hud.meters[2].value=this.graded;
     this.hud.meters[3].value=dam?this.waterLevel:clamp(1-this.elapsed/360);

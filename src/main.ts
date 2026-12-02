@@ -1,6 +1,7 @@
 import { bindCameraGestures } from "./cam";
 import { Game } from "./game";
 import { Input } from "./input";
+import { EquipmentAudio } from "./audio";
 
 const canvas = document.querySelector("#view");
 if (!(canvas instanceof HTMLCanvasElement)) {
@@ -9,6 +10,16 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 
 const game = new Game(canvas);
 const input = new Input();
+const audio = new EquipmentAudio();
+const soundButton = document.querySelector<HTMLButtonElement>("#btn-sound");
+if (soundButton) {
+  const refreshSound = () => {
+    soundButton.textContent = audio.enabled ? "Sound: On" : "Sound: Off";
+    soundButton.setAttribute("aria-pressed", String(audio.enabled));
+  };
+  soundButton.addEventListener("click", () => { audio.setEnabled(!audio.enabled); refreshSound(); });
+  refreshSound();
+}
 
 const menu = must("#menu");
 const hud = must("#hud");
@@ -188,6 +199,7 @@ window.addEventListener("resize", () => game.resize());
 function frame(): void {
   input.update();
   game.step(input);
+  audio.update(game.soundState(input));
   if (!hud.hidden) {
     applyHud(false);
     const bars = hudMeters.querySelectorAll("b");

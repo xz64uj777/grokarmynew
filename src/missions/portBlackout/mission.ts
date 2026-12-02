@@ -1,3 +1,4 @@
+import type { MachineSound } from "../../audio";
 import * as THREE from "three";
 import {
   createAmphibiousDredger,
@@ -179,6 +180,10 @@ export class PortBlackoutMission {
     this.checkEnd();
     this.syncHud();
     this.hud.endFrame();
+  }
+
+  soundState(): MachineSound {
+    return { kind: this.rig === "heli" ? "heli" : "dredger", drive: Math.hypot(this.hud.left.x, this.hud.left.y), work: Math.hypot(this.hud.right.x, this.hud.right.y) };
   }
 
   dispose(): void {

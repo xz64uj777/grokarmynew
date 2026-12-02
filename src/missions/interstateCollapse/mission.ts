@@ -1,3 +1,4 @@
+import type { MachineSound } from "../../audio";
 import * as THREE from "three";
 import {
   createHeavyDozer,
@@ -181,6 +182,10 @@ export class InterstateCollapseMission {
     this.checkEnd(phase);
     this.syncHud();
     this.hud.endFrame();
+  }
+
+  soundState(): MachineSound {
+    return { kind: this.rig, drive: Math.hypot(this.hud.left.x, this.hud.left.y), work: Math.max(Math.hypot(this.hud.right.x, this.hud.right.y), this.hud.stickIn || this.hud.stickOut || this.hud.actionHeld ? 1 : 0) };
   }
 
   dispose(): void {

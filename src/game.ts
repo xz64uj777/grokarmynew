@@ -16,6 +16,7 @@ import {
 import { PortBlackoutMission } from "./missions/portBlackout";
 import { InterstateCollapseMission } from "./missions/interstateCollapse";
 import { EarthworksMission, type EarthJob } from "./missions/earthworks/mission";
+import type { MachineSound } from "./audio";
 
 export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "interstate" | "dam" | "mountain" | "end";
 export type Rig = "dozer" | "crane" | "pump";
@@ -265,6 +266,17 @@ export class Game {
       this.updateEndCam(dt);
     }
     this.renderer.render(this.scene, this.camera);
+  }
+
+  soundState(input: Input): MachineSound | null {
+    if (this.end || this.mode === "menu" || this.mode === "garage" || this.mode === "end") return null;
+    if (this.mode === "port") return this.port?.soundState() ?? null;
+    if (this.mode === "interstate") return this.interstate?.soundState() ?? null;
+    if (this.mode === "dam" || this.mode === "mountain") return this.earthworks?.soundState(input) ?? null;
+    const drive = Math.hypot(input.left.x, input.left.y);
+    const work = Math.max(Math.hypot(input.right.x, input.right.y), input.stickIn || input.stickOut ? 1 : 0, input.actionHeld ? 0.6 : 0);
+    return { kind: this.rig === "crane" ? "excavator" : this.rig, drive, work,
+      running: this.rig !== "pump" || this.pumpRunning || drive > 0.05 };
   }
 
   showMenu(): void {
