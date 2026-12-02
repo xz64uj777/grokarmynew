@@ -5,6 +5,7 @@ import {
   type HeavyDozer,
   type TrackedExcavator,
 } from "../../machines";
+import type { DropZone, ObjectiveView } from "../../objectives";
 import { CamRig, type CamView } from "../../cam";
 import { InterstateHud } from "./hud";
 
@@ -120,6 +121,7 @@ export class InterstateCollapseMission {
   private pierZone = new THREE.Vector3(11.4, 0.08, 0);
   private lastPhase: Phase = "slabs";
 
+  objectiveView: ObjectiveView | null = null;
   private camRig = new CamRig();
   private camPos = new THREE.Vector3(18, 12, -28);
   private camLook = new THREE.Vector3();
@@ -178,6 +180,7 @@ export class InterstateCollapseMission {
     this.updateRubble(dt);
     this.updateBeacons(dt, phase);
     this.followCam(dt);
+    this.updateObjectiveView(phase);
     this.checkEnd(phase);
     this.syncHud();
     this.hud.endFrame();
@@ -204,6 +207,52 @@ export class InterstateCollapseMission {
 
   camLabel(): CamView {
     return this.camRig.view;
+  }
+
+  /** Feeds the corner map and the on-screen arrow. The mission keeps its own in-world beacons. */
+  private updateObjectiveView(phase: Phase): void {
+    const machine = this.rig === "excavator" ? this.excavator : this.dozer;
+    const from = machine.position;
+    let items: THREE.Vector3[] = [];
+    let drop: DropZone | null = null;
+    let label = "Next";
+    if (phase === "slabs") {
+      items = this.slabs.filter((s) => s.health > 0).map((s) => s.mesh.position);
+      label = "Break slab";
+    } else if (phase === "rubble") {
+      items = this.rubble.filter((r) => r.mesh.visible && !r.cleared).map((r) => r.mesh.position);
+      label = "Push rubble";
+    } else if (phase === "cars") {
+      items = this.cars.filter((c) => c.state === "trapped").map((c) => c.mesh.position);
+      drop = { x: this.safeZone.x, z: this.safeZone.z, w: 8.8, d: 8.8, shape: "circle" };
+      label = "Hook car";
+    } else if (phase === "shore") {
+      items = this.blocks.filter((b) => b.state === "yard").map((b) => b.mesh.position);
+      drop = { x: this.pierZone.x, z: this.pierZone.z, w: 6.8, d: 6.8, shape: "circle" };
+      label = "Grab block";
+    }
+    const carrying = !!this.held;
+    let focus: THREE.Vector3 | null = null;
+    let bd = Infinity;
+    for (const it of items) {
+      const d = Math.hypot(it.x - from.x, it.z - from.z);
+      if (d < bd) {
+        bd = d;
+        focus = it;
+      }
+    }
+    let target: ObjectiveView["target"] = null;
+    if (carrying && drop) target = { pos: new THREE.Vector3(drop.x, 0, drop.z), label: "Set it here", kind: "drop" };
+    else if (focus) target = { pos: focus, label, kind: "pickup" };
+    this.objectiveView = {
+      player: { x: from.x, z: from.z, heading: machine.rotation.y },
+      pickups: carrying ? [] : items,
+      focus: carrying ? null : focus,
+      drop,
+      target,
+      background: "#6a7048",
+      features: [{ x0: -11.5, z0: -120, x1: 11.5, z1: 120, color: "#3a3c40" }],
+    };
   }
 
   private phase(): Phase {

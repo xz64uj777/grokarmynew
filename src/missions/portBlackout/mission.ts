@@ -7,6 +7,7 @@ import {
 } from "../../machines";
 import { CamRig, type CamView } from "../../cam";
 import { C, mat } from "../../machines/shared";
+import { ObjectiveMarks, type DropZone, type ObjectiveView } from "../../objectives";
 import { PortHud } from "./hud";
 
 export type PortResult = {
@@ -101,10 +102,10 @@ export class PortBlackoutMission {
   private hemi: THREE.HemisphereLight | null = null;
   private moon: THREE.DirectionalLight | null = null;
   private waterMat: THREE.MeshStandardMaterial;
-  private skyNight = new THREE.Color(0x0b1018);
+  private skyNight = new THREE.Color(0x24324a);
   private skyDusk = new THREE.Color(0x3d4a5c);
   private fogDusk = new THREE.Color(0x4a5568);
-  private fogNight = new THREE.Color(0x141820);
+  private fogNight = new THREE.Color(0x34425a);
   private flicker = 0;
   private power = 0;
   private litTarget = 0;
@@ -113,6 +114,8 @@ export class PortBlackoutMission {
   private camPos = new THREE.Vector3(8, 10, -18);
   private camLook = new THREE.Vector3();
   private heldPiece: SpanPiece | null = null;
+  private marks: ObjectiveMarks;
+  objectiveView: ObjectiveView | null = null;
   private current = new THREE.Vector3(0, 0, -1.7);
   private wind = new THREE.Vector3();
 
@@ -136,6 +139,10 @@ export class PortBlackoutMission {
     this.dredger.rotation.y = 0.15;
     this.dredger.setArm(this.arm);
     this.scene.add(this.dredger);
+    // Work lamp so the dredger and the silt in front of it stay readable even as night closes in.
+    const lamp = new THREE.PointLight(0xfff0cc, 18, 32, 1.3);
+    lamp.position.set(0, 4.5, 3);
+    this.dredger.add(lamp);
     this.heli = createHeavyLiftHelicopter();
     this.heli.position.set(34, 8.5, 36);
     this.heli.rotation.y = Math.PI;
@@ -144,6 +151,7 @@ export class PortBlackoutMission {
     this.hookPos.set(34, 8.5 - this.cable, 36);
     this.camera.position.set(10, 11, -16);
     this.camera.lookAt(2, 1.2, -20);
+    this.marks = new ObjectiveMarks(this.scene);
     this.syncHud();
   }
 
@@ -166,6 +174,7 @@ export class PortBlackoutMission {
     this.updateSling(dt);
     this.updateLights(dt);
     this.followCam(dt);
+    this.updateObjectives(dt);
     this.checkEnd();
     this.syncHud();
     this.hud.endFrame();
@@ -197,15 +206,15 @@ export class PortBlackoutMission {
   private tuneLights(): void {
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.DirectionalLight) {
-        obj.intensity = 0.32;
-        obj.color.set(0x9aacbe);
+        obj.intensity = 0.9;
+        obj.color.set(0xc4d2e6);
         obj.position.set(-20, 40, -10);
         this.moon = obj;
       }
       if (obj instanceof THREE.HemisphereLight) {
-        obj.intensity = 0.4;
-        obj.color.set(0x6a7a90);
-        obj.groundColor.set(0x1a1c16);
+        obj.intensity = 0.95;
+        obj.color.set(0x9ab0cc);
+        obj.groundColor.set(0x4a4c40);
         this.hemi = obj;
       }
     });
@@ -482,7 +491,8 @@ export class PortBlackoutMission {
   private updateHeli(dt: number): void {
     const active = this.rig === "heli";
     _fwd.set(0, 0, 1).applyAxisAngle(UP, this.heli.rotation.y);
-    const right = _tmp.set(1, 0, 0).applyAxisAngle(UP, this.heli.rotation.y);
+    // The helicopter faces +Z, so its right hand is -X. (+X is its left, which made steering reversed.)
+    const right = _tmp.set(-1, 0, 0).applyAxisAngle(UP, this.heli.rotation.y);
     if (active) {
       this.heli.rotation.y -= this.hud.right.x * dt * 1.4;
       this.heliVel.addScaledVector(_fwd, this.hud.left.y * 16 * dt);
@@ -503,7 +513,7 @@ export class PortBlackoutMission {
     }
     this.heli.position.y = Math.min(32, this.heli.position.y);
     this.heli.spinRotors(dt);
-    const bank = active ? THREE.MathUtils.clamp(this.hud.left.x * -0.2, -0.25, 0.25) : 0;
+    const bank = active ? THREE.MathUtils.clamp(this.hud.left.x * 0.2, -0.25, 0.25) : 0;
     const pitch = active ? THREE.MathUtils.clamp(this.hud.left.y * 0.15, -0.2, 0.2) : 0;
     this.heli.rotation.z = THREE.MathUtils.damp(this.heli.rotation.z, bank, 6, dt);
     this.heli.rotation.x = THREE.MathUtils.damp(this.heli.rotation.x, pitch, 6, dt);
@@ -622,15 +632,15 @@ export class PortBlackoutMission {
 
   private updateSky(): void {
     const t = Math.min(1, this.time / LIMIT);
-    const sky = this.skyDusk.clone().lerp(this.skyNight, t * 0.85);
-    const fog = this.fogDusk.clone().lerp(this.fogNight, t * 0.85);
+    const sky = this.skyDusk.clone().lerp(this.skyNight, t * 0.5);
+    const fog = this.fogDusk.clone().lerp(this.fogNight, t * 0.5);
     this.scene.background = sky;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(fog);
       this.scene.fog.near = 30;
       this.scene.fog.far = 140;
     }
-    if (this.moon) this.moon.intensity = 0.32 - t * 0.12 + this.power * 0.05;
+    if (this.moon) this.moon.intensity = 0.9 - t * 0.2 + this.power * 0.05;
   }
 
   private updateLights(dt: number): void {
@@ -653,7 +663,7 @@ export class PortBlackoutMission {
     }
     this.waterMat.emissive = new THREE.Color(0x1c2a18);
     this.waterMat.emissiveIntensity = this.power * 0.12;
-    if (this.hemi) this.hemi.intensity = 0.4 + this.power * 0.18;
+    if (this.hemi) this.hemi.intensity = 0.95 + this.power * 0.2;
     if (this.litTarget >= 3 && this.channelClear()) {
       this.ship.position.z = THREE.MathUtils.damp(this.ship.position.z, -20, 0.15, dt);
     }
@@ -724,6 +734,88 @@ export class PortBlackoutMission {
     this.ended = true;
     this.hud.dispose();
     this.onEnd?.(result);
+  }
+
+  /** Highlights, arrow target and minimap data for whatever the player should do next. */
+  private updateObjectives(dt: number): void {
+    const machine = this.rig === "dredger" ? this.dredger : this.heli;
+    const from = this.rig === "dredger" ? this.dredger.position : this.hookPos;
+    const nearest = <T extends { pos: THREE.Vector3 }>(items: T[]): T | null => {
+      let best: T | null = null;
+      let bd = Infinity;
+      for (const it of items) {
+        const d = Math.hypot(it.pos.x - from.x, it.pos.z - from.z);
+        if (d < bd) {
+          bd = d;
+          best = it;
+        }
+      }
+      return best;
+    };
+    const placed = this.placedCount();
+    const barge: DropZone = { x: 18, z: -22, w: 10, d: 16, y: 1.2 };
+    const freePads = this.pads.filter(
+      (pad) => !this.gens.some((g) => g.state === "placed" && Math.abs(g.mesh.position.z - pad.z) < 1),
+    );
+    let items: { pos: THREE.Vector3; mesh: THREE.Mesh; y: number; label: string }[] = [];
+    let drop: DropZone | null = null;
+    let target: ObjectiveView["target"] = null;
+
+    if (this.rig === "dredger") {
+      for (const m of this.silt) {
+        if (m.health > 0) items.push({ pos: m.mesh.position, mesh: m.mesh, y: 0.1, label: "Dig silt" });
+      }
+      for (const p of this.pieces) {
+        if (!p.cleared && !p.held) items.push({ pos: p.mesh.position, mesh: p.mesh, y: 0.1, label: "Grab span piece" });
+      }
+      const more = this.pieces.some((p) => !p.cleared);
+      if (more) drop = barge;
+      if (this.heldPiece) {
+        items = [];
+        target = { pos: new THREE.Vector3(barge.x, 1.2, barge.z), label: "Drop on barge", kind: "drop" };
+      } else {
+        const best = nearest(items);
+        if (best) target = { pos: best.pos, label: best.label, kind: "pickup" };
+        else if (placed < 3) target = { pos: this.heli.position, label: "Switch to Helicopter", kind: "pickup" };
+      }
+    } else {
+      for (const g of this.gens) {
+        if (g.state === "yard") items.push({ pos: g.mesh.position, mesh: g.body, y: 1.16, label: "Hook generator" });
+      }
+      const pad = freePads.length
+        ? freePads.reduce((a, b) =>
+            Math.hypot(a.x - from.x, a.z - from.z) < Math.hypot(b.x - from.x, b.z - from.z) ? a : b,
+          )
+        : null;
+      if (pad && placed < 3) drop = { x: pad.x, z: pad.z, w: 6.4, d: 6.4, y: pad.y, shape: "circle" };
+      if (this.load) {
+        items = [];
+        if (drop) target = { pos: new THREE.Vector3(drop.x, drop.y ?? 1.2, drop.z), label: "Set down here", kind: "drop" };
+      } else {
+        const best = placed < 3 ? nearest(items) : null;
+        if (best) target = { pos: best.pos, label: best.label, kind: "pickup" };
+        else if (!this.channelClear()) target = { pos: this.dredger.position, label: "Switch to Dredger", kind: "pickup" };
+      }
+    }
+
+    const best = this.load || this.heldPiece ? null : nearest(items);
+    const focus = best ? new THREE.Vector3(best.pos.x, items.find((i) => i.mesh === best.mesh)?.y ?? 0.1, best.pos.z) : null;
+    this.marks.setCandidates(items.map((i) => i.mesh));
+    this.marks.update(dt, focus, drop);
+    this.objectiveView = {
+      player: { x: machine.position.x, z: machine.position.z, heading: machine.rotation.y },
+      pickups: items.map((i) => i.pos),
+      focus,
+      drop,
+      target,
+      background: "#5a5344",
+      features: [
+        { x0: 13, z0: -52, x1: 59, z1: 68, color: "#8a8678" },
+        { x0: -43, z0: -30, x1: -21, z1: 50, color: "#8a8678" },
+        { x0: -16, z0: -90, x1: 20, z1: 90, color: "#1f4a58" },
+        { x0: 13, z0: -30, x1: 23, z1: -14, color: "#4a4e42" },
+      ],
+    };
   }
 
   private syncHud(): void {
