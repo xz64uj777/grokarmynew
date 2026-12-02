@@ -14,8 +14,9 @@ import {
   type TrackedExcavator,
 } from "./machines";
 import { PortBlackoutMission } from "./missions/portBlackout";
+import { InterstateCollapseMission } from "./missions/interstateCollapse";
 
-export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "end";
+export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "interstate" | "end";
 export type Rig = "dozer" | "crane" | "pump";
 
 export type HudState = {
@@ -34,7 +35,7 @@ export type EndReport = {
   title: string;
   body: string;
   stars: number;
-  mission: "levee" | "airfield" | "port";
+  mission: "levee" | "airfield" | "port" | "interstate";
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -219,6 +220,7 @@ export class Game {
   private garageRigs: (AmphibiousDredger | HeavyLiftHelicopter | DewateringPump)[] = [];
   private garageIndex = 0;
   private port: PortBlackoutMission | null = null;
+  private interstate: InterstateCollapseMission | null = null;
   private garageSpin = 0;
   private menuSpin = 0;
 
@@ -253,6 +255,8 @@ export class Game {
       this.updateMission(input, dt);
     } else if (this.mode === "port" && this.port && !this.end) {
       this.port.update(dt);
+    } else if (this.mode === "interstate" && this.interstate && !this.end) {
+      this.interstate.update(dt);
     } else if (this.mode === "end" || this.end) {
       this.updateEndCam(dt);
     }
@@ -572,6 +576,10 @@ export class Game {
       this.port?.cycleCam();
       return;
     }
+    if (this.mode === "interstate") {
+      this.interstate?.cycleCam();
+      return;
+    }
     if (this.mode !== "levee" && this.mode !== "airfield") return;
     this.camRig.cycle(this.hookCamOk());
   }
@@ -580,6 +588,10 @@ export class Game {
     if (this.end) return;
     if (this.mode === "port") {
       this.port?.orbitCam(dx, dy);
+      return;
+    }
+    if (this.mode === "interstate") {
+      this.interstate?.orbitCam(dx, dy);
       return;
     }
     if (this.mode !== "levee" && this.mode !== "airfield") return;
@@ -592,12 +604,17 @@ export class Game {
       this.port?.zoomCam(scale);
       return;
     }
+    if (this.mode === "interstate") {
+      this.interstate?.zoomCam(scale);
+      return;
+    }
     if (this.mode !== "levee" && this.mode !== "airfield") return;
     this.camRig.zoom(scale);
   }
 
   camLabel(): CamView {
     if (this.mode === "port" && this.port) return this.port.camLabel();
+    if (this.mode === "interstate" && this.interstate) return this.interstate.camLabel();
     return this.camRig.view;
   }
 
@@ -620,14 +637,31 @@ export class Game {
     this.emit();
   }
 
+  startInterstateCollapse(): void {
+    this.resetWorld(0xb7c6d4, 0x8eb4d8, 0x6a7048);
+    this.mode = "interstate";
+    this.end = null;
+    this.interstate = new InterstateCollapseMission(this.scene, this.camera);
+    this.interstate.onMenu = () => this.showMenu();
+    this.interstate.onEnd = (result) => {
+      if (this.interstate) this.camTarget.copy(this.interstate.lookPoint);
+      this.end = { ...result, mission: "interstate" };
+      this.mode = "end";
+      this.emit();
+    };
+    this.emit();
+  }
+
   replay(): void {
     if (this.end?.mission === "airfield") this.startAirfield();
     else if (this.end?.mission === "port") this.startPortBlackout();
+    else if (this.end?.mission === "interstate") this.startInterstateCollapse();
     else this.startLevee();
   }
 
   otherMission(): void {
     if (this.end?.mission === "port") this.startAirfield();
+    else if (this.end?.mission === "interstate") this.startPortBlackout();
     else if (this.end?.mission === "airfield") this.startLevee();
     else this.startAirfield();
   }
@@ -1175,6 +1209,8 @@ export class Game {
   private resetWorld(fog: number, sky: number, groundHem: number): void {
     this.port?.dispose();
     this.port = null;
+    this.interstate?.dispose();
+    this.interstate = null;
     this.clearScene();
     this.scene.background = new THREE.Color(sky);
     this.scene.fog = new THREE.Fog(fog, 40, 160);

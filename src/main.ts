@@ -47,6 +47,7 @@ menu.addEventListener("click", (event) => {
   if (go === "levee") game.startLevee();
   else if (go === "airfield") game.startAirfield();
   else if (go === "port") game.startPortBlackout();
+  else if (go === "interstate") game.startInterstateCollapse();
   else if (go === "garage") game.showGarage();
 });
 
