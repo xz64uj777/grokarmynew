@@ -26,18 +26,27 @@ type Marker = {
   active: () => boolean;
 };
 
-type Slab = {
+type SlabPiece = {
   mesh: THREE.Mesh;
   health: number;
   halfW: number;
   halfD: number;
   height: number;
+  crack: THREE.Line;
   rubble: Rubble;
+};
+
+type Slab = {
+  mesh: THREE.Group;
+  health: number;
+  pieces: SlabPiece[];
   beacon: Marker;
 };
 
+type ConcreteChip = { mesh: THREE.Mesh; vel: THREE.Vector3; life: number };
+
 type Rubble = {
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
   vel: THREE.Vector3;
   cleared: boolean;
   beacon: Marker;
@@ -117,6 +126,9 @@ export class InterstateCollapseMission {
 
   private slabs: Slab[] = [];
   private rubble: Rubble[] = [];
+  private chips: ConcreteChip[] = [];
+  private chipGeometry = new THREE.DodecahedronGeometry(1, 0);
+  private chipMaterial = std(0x9a968c);
   private cars: Car[] = [];
   private blocks: Block[] = [];
   private markers: Marker[] = [];
@@ -184,6 +196,7 @@ export class InterstateCollapseMission {
     this.updateExcavator(dt, phase);
     this.updateDozer(dt, phase);
     this.updateRubble(dt);
+    this.updateChips(dt);
     this.updateBeacons(dt, phase);
     this.followCam(dt);
     this.checkEnd(phase);
@@ -331,31 +344,49 @@ export class InterstateCollapseMission {
   private buildSlabsAndRubble(concrete: THREE.Material, rust: THREE.Material, steel: THREE.Material): void {
     const slabSpecs = [
       { x: -3.7, z: -15, rot: 0.25, w: 5.4, h: 1.15, d: 2.4 },
-      { x: -3.5, z: -8, rot: -0.4, w: 4.8, h: 1.05, d: 2.2 },
+      { x: -3.5, z: -10, rot: -0.4, w: 4.8, h: 1.05, d: 2.2 },
       { x: -3.9, z: 11, rot: 0.55, w: 5.1, h: 1.2, d: 2.3 },
     ];
     for (const s of slabSpecs) {
-      const mesh = box(s.w, s.h, s.d, concrete.clone(), s.x, s.h * 0.5 + 0.08, s.z);
+      const mesh = new THREE.Group();
+      mesh.position.set(s.x, 0.08 + s.h / 2, s.z);
       mesh.rotation.y = s.rot;
-      mesh.add(box(s.w * 0.85, 0.1, 0.16, rust, 0, s.h * 0.4, 0.6));
-      mesh.add(box(s.w * 0.7, 0.1, 0.16, steel, 0, s.h * 0.35, -0.55));
       this.scene.add(mesh);
-      const pile = this.makeRubble(s.x, s.z, 1.6, false);
-      pile.mesh.visible = false;
+      const pieces: SlabPiece[] = [];
+      const width = s.w / 3;
+      for (let i = 0; i < 3; i++) {
+        const offset = (i - 1) * width;
+        const part = box(width - 0.045, s.h, s.d, concrete.clone(), offset, 0, 0);
+        part.add(box(width * 0.83, 0.1, 0.12, rust, 0, s.h * 0.43, 0.6));
+        part.add(box(width * 0.76, 0.1, 0.12, steel, 0, s.h * 0.40, -0.55));
+        const y = s.h / 2 + 0.025;
+        const crack = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(-width * 0.43, y, -s.d * 0.47),
+            new THREE.Vector3(-width * 0.14, y, -s.d * 0.18),
+            new THREE.Vector3(width * 0.18, y, -s.d * 0.04),
+            new THREE.Vector3(-width * 0.08, y, s.d * 0.22),
+            new THREE.Vector3(width * 0.34, y, s.d * 0.47),
+          ]),
+          new THREE.LineBasicMaterial({ color: 0x282521 }),
+        );
+        crack.visible = false;
+        part.add(crack);
+        mesh.add(part);
+        const rubble = this.makeRubble(
+          s.x + offset * Math.cos(s.rot), s.z - offset * Math.sin(s.rot), 1.0, false,
+        );
+        pieces.push({ mesh: part, health: 1, halfW: width / 2, halfD: s.d / 2, height: s.h, crack, rubble });
+      }
       const slab: Slab = {
-        mesh,
-        health: 1,
-        halfW: s.w / 2,
-        halfD: s.d / 2,
-        height: s.h,
-        rubble: pile,
+        mesh, health: 1, pieces,
         beacon: this.makeBeacon(mesh.position, 0xffc44a, 2.6, () => slab.health > 0 && this.phase() === "slabs"),
       };
       this.slabs.push(slab);
     }
     for (const p of [
       { x: 0.4, z: -19, s: 1.5 },
-      { x: 3.2, z: 8, s: 1.7 },
+      { x: 3.2, z: 10.5, s: 1.7 },
       { x: 1.2, z: 16, s: 1.4 },
     ]) {
       this.makeRubble(p.x, p.z, p.s, true);
@@ -363,12 +394,23 @@ export class InterstateCollapseMission {
   }
 
   private makeRubble(x: number, z: number, scale: number, visible: boolean): Rubble {
+    const mesh = new THREE.Group();
     const matR = std(0x8a8478);
-    const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), matR);
-    mesh.position.set(x, 0.7 * scale, z);
-    mesh.scale.set(scale, scale * 0.7, scale);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const geometry = new THREE.DodecahedronGeometry(1, 0);
+    for (const [i, spec] of [
+      [-0.46, -0.36, 0.46], [0.39, -0.22, 0.39],
+      [-0.17, 0.43, 0.34], [0.53, 0.46, 0.25],
+    ].entries()) {
+      const [dx, dz, size] = spec;
+      const chunk = new THREE.Mesh(geometry, matR);
+      chunk.scale.set(size * scale * 1.2, size * scale * 0.72, size * scale);
+      chunk.position.set(dx * scale, size * scale * 0.65, dz * scale);
+      chunk.rotation.set(i * 0.21, i * 1.7, i * -0.13);
+      chunk.castShadow = true;
+      chunk.receiveShadow = true;
+      mesh.add(chunk);
+    }
+    mesh.position.set(x, 0.12, z);
     mesh.visible = visible;
     this.scene.add(mesh);
     const rubble: Rubble = {
@@ -379,6 +421,38 @@ export class InterstateCollapseMission {
     };
     this.rubble.push(rubble);
     return rubble;
+  }
+
+  private scatterChips(point: THREE.Vector3): void {
+    for (let i = 0; i < 7 && this.chips.length < 28; i++) {
+      const mesh = new THREE.Mesh(this.chipGeometry, this.chipMaterial);
+      mesh.scale.setScalar(0.07 + Math.random() * 0.14);
+      mesh.position.copy(point);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.8 + Math.random() * 1.5;
+      const vel = new THREE.Vector3(Math.cos(angle) * speed, 1.4 + Math.random() * 1.7, Math.sin(angle) * speed);
+      this.scene.add(mesh);
+      this.chips.push({ mesh, vel, life: 0.9 });
+    }
+  }
+
+  private updateChips(dt: number): void {
+    for (let i = this.chips.length - 1; i >= 0; i--) {
+      const chip = this.chips[i];
+      chip.life -= dt;
+      chip.vel.y -= 9.8 * dt;
+      chip.mesh.position.addScaledVector(chip.vel, dt);
+      chip.mesh.rotation.x += dt * 5;
+      chip.mesh.rotation.z += dt * 3;
+      if (chip.mesh.position.y < 0.19) {
+        chip.mesh.position.y = 0.19;
+        chip.vel.set(0, 0, 0);
+      }
+      if (chip.life <= 0) {
+        this.scene.remove(chip.mesh);
+        this.chips.splice(i, 1);
+      }
+    }
   }
 
   private buildCars(): void {
@@ -492,42 +566,50 @@ export class InterstateCollapseMission {
       // Match the physical chisel tip, not the attachment pivot.
       const tip = this.excavator.attachmentMount.localToWorld(this.toolPoint.set(0, -1.31, 0.33));
       let target: Slab | null = null;
+      let piece: SlabPiece | null = null;
       let nearest = Infinity;
       let contact = false;
       for (const slab of this.slabs) {
         if (slab.health <= 0) continue;
-        const dx = tip.x - slab.mesh.position.x, dz = tip.z - slab.mesh.position.z;
-        const yaw = slab.mesh.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
-        const lx = c * dx - s * dz, lz = s * dx + c * dz;
-        const edge = Math.hypot(Math.max(0, Math.abs(lx) - slab.halfW * slab.mesh.scale.x),
-          Math.max(0, Math.abs(lz) - slab.halfD * slab.mesh.scale.z));
-        const top = 0.08 + slab.height * slab.mesh.scale.y;
-        const vertical = Math.abs(tip.y - top);
-        const distance = Math.hypot(edge, vertical);
-        if (distance < nearest) {
-          target = slab; nearest = distance; contact = edge < 0.65 && vertical < 1.25;
+        for (const part of slab.pieces) {
+          if (part.health <= 0) continue;
+          part.mesh.getWorldPosition(_tmp2);
+          const dx = tip.x - _tmp2.x, dz = tip.z - _tmp2.z;
+          const yaw = slab.mesh.rotation.y, c = Math.cos(yaw), sn = Math.sin(yaw);
+          const lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+          const edge = Math.hypot(Math.max(0, Math.abs(lx) - part.halfW),
+            Math.max(0, Math.abs(lz) - part.halfD));
+          const vertical = Math.abs(tip.y - (0.08 + part.height));
+          const distance = Math.hypot(edge, vertical);
+          const touching = edge < 0.65 && vertical < 1.25;
+          if (distance < nearest) {
+            target = slab; piece = part; nearest = distance; contact = touching;
+          }
         }
       }
       this.breakerStatus = target ? (contact ? "Contact" : "Align chisel") + " · slab " +
         (this.slabs.indexOf(target) + 1) + " · " + Math.floor((1 - target.health) * 100) + "% broken" : "";
-      if (target && contact && this.hud.actionHeld) {
-        target.health = Math.max(0, target.health - dt * 0.78);
-        const h = target.health;
-        target.mesh.scale.set(0.78 + h * 0.22, 0.35 + h * 0.65, 0.78 + h * 0.22);
-        target.mesh.position.y = 0.08 + target.height * target.mesh.scale.y / 2;
-        const material = target.mesh.material as THREE.MeshStandardMaterial;
+      if (target && piece && contact && this.hud.actionHeld) {
+        const previous = piece.health;
+        piece.health = Math.max(0, piece.health - dt * 1.65);
+        piece.crack.visible = piece.health < 0.80;
+        const material = piece.mesh.material as THREE.MeshStandardMaterial;
         material.emissive.setHex(0xd18a32);
-        material.emissiveIntensity = 0.22 + Math.sin(this.time * 28) * 0.10;
-        if (h <= 0) {
-          target.mesh.visible = false;
-          target.beacon.mesh.visible = false;
-          target.rubble.mesh.visible = true;
+        material.emissiveIntensity = 0.12 + Math.sin(this.time * 28) * 0.06;
+        if (previous >= 0.80 && piece.health < 0.80) this.scatterChips(tip);
+        if (piece.health <= 0) {
+          this.scatterChips(tip);
+          piece.mesh.visible = false;
+          piece.rubble.mesh.visible = true;
         }
+        target.health = target.pieces.reduce((sum, part) => sum + part.health, 0) / target.pieces.length;
+        if (target.health <= 0) target.beacon.mesh.visible = false;
       }
-      // Each target has its own material so only the contacted slab flashes.
       for (const slab of this.slabs) {
-        if (slab !== target || !contact || !this.hud.actionHeld) {
-          (slab.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
+        for (const part of slab.pieces) {
+          if (part !== piece || !contact || !this.hud.actionHeld) {
+            (part.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
+          }
         }
       }
     }
@@ -660,7 +742,13 @@ export class InterstateCollapseMission {
   private updateRubble(dt: number): void {
     for (const pile of this.rubble) {
       if (!pile.mesh.visible || pile.cleared) continue;
+      const oldZ = pile.mesh.position.z;
       pile.mesh.position.addScaledVector(pile.vel, dt);
+      // The low collapsed span is a solid obstruction: keep loose rubble on the accessible side.
+      if (Math.abs(pile.mesh.position.x) < 14 && pile.mesh.position.z > -7.5 && pile.mesh.position.z < 9.5) {
+        pile.mesh.position.z = oldZ <= -7.5 ? -7.5 : oldZ >= 9.5 ? 9.5 : oldZ < 1 ? -7.5 : 9.5;
+        pile.vel.z = 0;
+      }
       const speed = pile.vel.length();
       // Strong dry friction: loose concrete settles quickly after contact ends.
       if (speed > 0) pile.vel.multiplyScalar(Math.max(0, speed - 24 * dt) / speed);

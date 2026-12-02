@@ -225,3 +225,8 @@
 #interstate-hud .copy .obj { font-size: 13px; }
 #interstate-hud .top { gap: 5px; }
 #interstate-hud button.speed-setting { font-size: 11px; padding: 0 7px; white-space: nowrap; }
+
+/* Transparent mission completion panel; preserve readable labels and fill colors. */
+#interstate-hud .meter { background: rgba(16, 20, 10, 0.30); }
+#interstate-hud .meter i { background: rgba(36, 48, 24, 0.48); }
+#interstate-hud .meter span { text-shadow: 0 1px 3px #000; }
