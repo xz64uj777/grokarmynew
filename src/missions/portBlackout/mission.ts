@@ -109,7 +109,7 @@ export class PortBlackoutMission {
   private skyNight = new THREE.Color(0x0b1018);
   private skyDusk = new THREE.Color(0x3d4a5c);
   private fogDusk = new THREE.Color(0x4a5568);
-  private fogNight = new THREE.Color(0x141820);
+  private fogNight = new THREE.Color(0x263340);
   private flicker = 0;
   private power = 0;
   private litTarget = 0;
@@ -122,6 +122,7 @@ export class PortBlackoutMission {
   private unloadReady = false;
   private current = new THREE.Vector3(0, 0, -1.7);
   private wind = new THREE.Vector3();
+  private heliSearch = new THREE.SpotLight(0xfff2d8, 1600, 55, 0.55, 0.6, 2);
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.scene = scene;
@@ -149,6 +150,7 @@ export class PortBlackoutMission {
     this.heli.setHookLength(this.cable);
     this.scene.add(this.heli);
     this.hookPos.set(34, 8.5 - this.cable, 36);
+    this.addWorkLights();
     this.camera.position.set(10, 11, -16);
     this.camera.lookAt(2, 1.2, -20);
     this.syncHud();
@@ -202,18 +204,35 @@ export class PortBlackoutMission {
     return this.camRig.view;
   }
 
+  private addWorkLights(): void {
+    const lens = new THREE.MeshBasicMaterial({ color: 0xfff4cf });
+    for (const x of [-1.35, 1.35]) {
+      const light = new THREE.SpotLight(0xfff2d8, 420, 32, 0.58, 0.6, 2);
+      light.position.set(x, 3.1, 1.8);
+      light.target.position.set(0, 0, 10);
+      this.dredger.add(light, light.target, box(0.35, 0.22, 0.15, lens, x, 3.1, 1.8));
+    }
+    this.heliSearch.position.set(0, 1.1, 1);
+    this.heli.add(this.heliSearch, box(0.4, 0.18, 0.4, lens, 0, 1.1, 1));
+    this.scene.add(this.heliSearch.target);
+    this.heliSearch.target.position.copy(this.hookPos);
+    const dockLight = new THREE.PointLight(0xffe3a0, 180, 23, 2);
+    dockLight.position.set(BARGE.x, 6, BARGE.z);
+    this.scene.add(dockLight);
+  }
+
   private tuneLights(): void {
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.DirectionalLight) {
-        obj.intensity = 0.32;
+        obj.intensity = 0.65;
         obj.color.set(0x9aacbe);
         obj.position.set(-20, 40, -10);
         this.moon = obj;
       }
       if (obj instanceof THREE.HemisphereLight) {
-        obj.intensity = 0.4;
+        obj.intensity = 0.85;
         obj.color.set(0x6a7a90);
-        obj.groundColor.set(0x1a1c16);
+        obj.groundColor.set(0x464b40);
         this.hemi = obj;
       }
     });
@@ -560,6 +579,7 @@ export class PortBlackoutMission {
       if (outward > 0) this.hookVel.addScaledVector(n, -outward);
     }
     this.heli.aimSling(this.hookPos);
+    this.heliSearch.target.position.set(this.hookPos.x, Math.max(0, this.hookPos.y - 2), this.hookPos.z);
     if (this.load && this.load.state === "carried") {
       this.load.mesh.position.copy(this.hookPos);
       this.load.mesh.position.y -= 1.1;
@@ -663,7 +683,7 @@ export class PortBlackoutMission {
       this.scene.fog.near = 30;
       this.scene.fog.far = 140;
     }
-    if (this.moon) this.moon.intensity = 0.32 - t * 0.12 + this.power * 0.05;
+    if (this.moon) this.moon.intensity = 0.65 - t * 0.12 + this.power * 0.05;
   }
 
   private updateLights(dt: number): void {
@@ -686,7 +706,7 @@ export class PortBlackoutMission {
     }
     this.waterMat.emissive = new THREE.Color(0x1c2a18);
     this.waterMat.emissiveIntensity = this.power * 0.12;
-    if (this.hemi) this.hemi.intensity = 0.4 + this.power * 0.18;
+    if (this.hemi) this.hemi.intensity = 0.85 + this.power * 0.12;
     if (this.litTarget >= 3 && this.channelClear()) {
       this.ship.position.z = THREE.MathUtils.damp(this.ship.position.z, -20, 0.15, dt);
     }
