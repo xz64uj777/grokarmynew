@@ -72,7 +72,7 @@ export class EarthworksMission {
   private fillZone=v(15,12);
   private stockZone=v(-16,-13);
   private pumpZone=v(16,-13);
-  constructor(private scene:THREE.Scene,private camera:THREE.PerspectiveCamera,private job:EarthJob) {
+  constructor(scene:THREE.Scene,private camera:THREE.PerspectiveCamera,private job:EarthJob) {
     const dam=job==="dam";
     this.machines=[this.excavator,this.dozer,this.truck.g,...(dam?[this.pump]:[])];
     this.hud={title:dam?"Mission 5 · Dam Failure":"Mission 6 · Mountain Pass Rescue",
@@ -155,7 +155,7 @@ export class EarthworksMission {
     }else if(this.active===3&&input.actionPressed){this.pumping=!this.pumping;this.pump.setRunning(this.pumping);}
     this.bedTilt=Math.max(0,this.bedTilt-dt*.55);this.truck.bed.rotation.x=-this.bedTilt;
     if(this.job==="dam"){
-      this.waterLevel=clamp(this.waterLevel+dt*(.0035-.004*this.dug-.003*this.graded-(this.pumping?.009:0)));
+      this.waterLevel=clamp(this.waterLevel+dt*(.0035-.004*this.dug-.003*this.graded-(this.pumping ? .009 : 0)));
       this.water.scale.set(1+this.waterLevel*.65,.35+this.waterLevel*.9,1);
       this.water.position.y=.12+this.waterLevel*.65;
       if(this.pumping)this.pump.spinImpeller(dt);
