@@ -1,0 +1,83 @@
+#obj-pointer {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  display: none;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  font-family: "Arial Narrow", "Trebuchet MS", system-ui, sans-serif;
+}
+#obj-pointer.on { display: block; }
+#obj-pointer .chev {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.8));
+  animation: obj-bob 1s ease-in-out infinite;
+}
+#obj-pointer .chev svg { width: 100%; height: 100%; display: block; }
+#obj-pointer .txt {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: rgba(10, 14, 6, 0.82);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #f0c400;
+}
+#obj-pointer.drop .txt { color: #6dff9a; }
+#obj-pointer.drop path { fill: #35e07a; }
+#obj-pointer path { fill: #f0c400; stroke: #1a1600; stroke-width: 2.5; stroke-linejoin: round; }
+@keyframes obj-bob {
+  0%, 100% { transform: translateY(-3px) scale(1); }
+  50% { transform: translateY(3px) scale(1.08); }
+}
+
+#minimap {
+  position: fixed;
+  top: calc(100px + env(safe-area-inset-top, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  z-index: 4;
+  display: none;
+  pointer-events: auto;
+  touch-action: none;
+  font-family: "Arial Narrow", "Trebuchet MS", system-ui, sans-serif;
+}
+#minimap.on { display: block; }
+#minimap button {
+  display: block;
+  padding: 0;
+  min-height: 0;
+  border: 2px solid rgba(243, 234, 212, 0.55);
+  border-radius: 50%;
+  background: rgba(16, 20, 10, 0.78);
+  color: #f0c400;
+  font: 700 12px/1 "Arial Narrow", "Trebuchet MS", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  overflow: hidden;
+  position: relative;
+}
+#minimap canvas { display: block; width: 124px; height: 124px; }
+#minimap.folded canvas { display: none; }
+#minimap .fold-label { display: none; }
+#minimap.folded button { width: 46px; height: 46px; }
+#minimap.folded .fold-label { display: block; }
+#minimap .tag {
+  position: absolute;
+  left: 0; right: 0; bottom: 6px;
+  font-size: 10px;
+  color: #f3ead4;
+  text-shadow: 0 1px 2px #000;
+  letter-spacing: 0.1em;
+}
+#minimap.folded .tag { display: none; }
+@media (min-width: 700px) {
+  #minimap canvas { width: 156px; height: 156px; }
+  #minimap.folded button { width: 52px; height: 52px; }
+}
