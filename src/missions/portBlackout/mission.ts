@@ -1,5 +1,6 @@
 import type { MachineSound } from "../../audio";
 import * as THREE from "three";
+import { solidGeometry, waterSurface } from "../../visualQuality";
 import {
   createAmphibiousDredger,
   createHeavyLiftHelicopter,
@@ -63,7 +64,7 @@ function std(color: number, extras?: { emissive?: number; opacity?: number }): T
 }
 
 function box(w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  const mesh = new THREE.Mesh(solidGeometry(w,h,d), material);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -138,6 +139,7 @@ export class PortBlackoutMission {
     );
     this.tuneLights();
     this.waterMat = std(0x1a3a44, { opacity: 0.78 });
+    waterSurface(this.waterMat);
     this.ship = new THREE.Group();
     this.buildWorld();
     this.dredger = createAmphibiousDredger();

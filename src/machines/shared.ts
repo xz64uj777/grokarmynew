@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { solidGeometry } from "../visualQuality";
 
 /** Army olive, tan, and safety yellow used by every rig. */
 export const C = {
@@ -55,7 +56,7 @@ export function box(
   z = 0,
   name?: string,
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  const mesh = new THREE.Mesh(solidGeometry(w,h,d), material);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -75,7 +76,7 @@ export function cyl(
   name?: string,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(rTop, rBot, h, segs),
+    new THREE.CylinderGeometry(rTop, rBot, h, Math.max(12,segs)),
     material,
   );
   mesh.position.set(x, y, z);
@@ -109,7 +110,7 @@ export function makeTrack(
   };
   idler(length * 0.38);
   idler(-length * 0.38);
-  const rollers = 3;
+  const rollers = 5;
   for (let i = 0; i < rollers; i++) {
     const t = i / (rollers - 1);
     const z = THREE.MathUtils.lerp(-length * 0.2, length * 0.2, t);
@@ -119,6 +120,16 @@ export function makeTrack(
     g.add(wheel);
   }
   g.add(box(width * 0.55, height * 0.14, length * 0.7, mat(C.oliveDark), 0, height * 0.62, 0));
+  // Individual steel track pads, batched in one draw call per track.
+  const padCount = Math.max(8,Math.round(length/.28));
+  const pads = new THREE.InstancedMesh(new THREE.BoxGeometry(width*1.07,.075,length/padCount*.86),mat(0x444646,.4,.8),padCount*2);
+  const transform=new THREE.Object3D();
+  for(let i=0;i<padCount;i++){
+    const z=-length/2+(i+.5)*length/padCount;
+    transform.position.set(0,.075,z);transform.updateMatrix();pads.setMatrixAt(i,transform.matrix);
+    transform.position.y=height*.56;transform.updateMatrix();pads.setMatrixAt(i+padCount,transform.matrix);
+  }
+  pads.instanceMatrix.needsUpdate=true;pads.castShadow=true;pads.receiveShadow=true;g.add(pads);
   return g;
 }
 

@@ -1,5 +1,6 @@
 import type { MachineSound, MachineKind } from "../../audio";
 import * as THREE from "three";
+import { solidGeometry, waterSurface } from "../../visualQuality";
 import { CamRig, type CamView } from "../../cam";
 import type { Input } from "../../input";
 import type { HudState, EndReport } from "../../game";
@@ -10,22 +11,45 @@ const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi,n));
 const v = (x:number,z:number) => new THREE.Vector3(x,0,z);
 const near = (a:THREE.Vector3,b:THREE.Vector3,r=6) => Math.hypot(a.x-b.x,a.z-b.z)<r;
 function block(w:number,h:number,d:number,color:number,x=0,y=0,z=0) {
-  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:.88}));
+  const m=new THREE.Mesh(solidGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:.88}));
   m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; return m;
+}
+function rock(w:number,h:number,d:number,color:number,x:number,y:number,z:number,seed:number) {
+  const geo=new THREE.IcosahedronGeometry(1,1);
+  const p=geo.getAttribute("position");
+  for(let i=0;i<p.count;i++){
+    const a=p.getX(i),b=p.getY(i),c=p.getZ(i);
+    const k=1+.13*Math.sin(a*12+b*9+c*7+seed);
+    p.setXYZ(i,a*k*w/2,b*k*h/2,c*k*d/2);
+  }
+  geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:1,flatShading:true}));
+  mesh.position.set(x,y,z);mesh.rotation.y=seed*.73;mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
 }
 function truckModel() {
   const g=new THREE.Group();
   g.add(block(2.5,.65,5.8,0x343a2a,0,.85),block(2.45,1.8,1.8,0x78844d,0,2,1.8),
     block(2.2,.65,.08,0x65828c,0,2.45,2.74));
+  g.add(block(2.45,.5,.9,0x687446,0,1.55,3.02),block(1.65,.37,.075,0x343a39,0,1.63,3.49),
+    block(2.62,.19,.25,0x454947,0,1.05,3.42));
+  for(const side of [-1,1]){
+    g.add(block(.07,.75,1.22,0x43565b,side*1.235,2.43,1.78),
+      block(.38,.12,.35,0x333b35,side*1.35,1.15,1.6),
+      block(.28,.22,.08,0xffedbd,side*.98,1.56,3.5),
+      block(.28,.16,.07,0xaf3020,side*.97,1.13,-2.94));
+  }
   const bed=new THREE.Group(); bed.position.set(0,1.25,-2.6);
   bed.add(block(2.65,.18,3.5,0x9b916c,0,0,1.75),
     block(.16,.9,3.5,0x7a775c,-1.25,.5,1.75),block(.16,.9,3.5,0x7a775c,1.25,.5,1.75),
     block(2.5,.9,.15,0x7a775c,0,.5,3.4),block(2.5,.65,.15,0x7a775c,0,.35,.08));
-  const load=block(2.25,.55,3.05,0x967551,0,.38,1.75); bed.add(load); load.visible=false;
+  for(const side of [-1,1])for(let i=0;i<4;i++)bed.add(block(.13,.72,.13,0x6c6d57,side*1.36,.51,.4+i*.82));
+  const load=rock(2.45,.85,3.3,0x967551,0,.46,1.75,3); bed.add(load); load.visible=false;
   g.add(bed);
   for(const z of [1.8,-.9,-2]) for(const x of [-1.28,1.28]) {
     const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,.42,14),new THREE.MeshStandardMaterial({color:0x25282a}));
     wheel.rotation.z=Math.PI/2; wheel.position.set(x,.62,z); g.add(wheel);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.29,.29,.45,16),new THREE.MeshStandardMaterial({color:0x85857d,metalness:.5,roughness:.55}));
+    hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);g.add(hub);
   }
   return {g,bed,load};
 }
@@ -86,7 +110,7 @@ export class EarthworksMission {
     for(let i=-42;i<45;i+=8) {
       scene.add(block(.15,.04,3,0xd5cc9c,0,.055,i));
       for(const side of [-1,1]) {
-        const hill=block(7,dam?3:7,8,dam?0x80775a:0x6a7054,side*43,dam?1.3:3.2,i);
+        const hill=rock(13,dam?4:12,15,dam?0x80775a:0x6a7054,side*46,dam?1.3:3.2,i,i+side);
         hill.rotation.y=.12*Math.sin(i);scene.add(hill);
       }
     }
@@ -94,9 +118,10 @@ export class EarthworksMission {
       scene.add(block(34,4,4,0x92958c,-20,2,31),block(18,4,4,0x92958c,25,2,31));
       scene.add(block(80,.15,12,0x407b91,0,.02,39));
     } else {
-      for(let i=0;i<12;i++) scene.add(block(4,4+i%4,5,0x827b66,-35+i*5,2,32));
+      for(let i=0;i<12;i++) scene.add(rock(8,8+i%4,10,0x827b66,-35+i*5,3,35,i));
     }
     this.water=new THREE.Mesh(new THREE.PlaneGeometry(32,28),new THREE.MeshStandardMaterial({color:0x427f9b,transparent:true,opacity:.57,roughness:.4,depthWrite:false}));
+    waterSurface(this.water.material as THREE.MeshStandardMaterial);
     this.water.rotation.x=-Math.PI/2;this.water.position.set(0,.12,21);this.water.visible=dam;scene.add(this.water);
     const specs:[THREE.Vector3,number,string][]=[
       [this.digZone,0xf2a33c,dam?"DIG CHANNEL":"CLEAR SLIDE"],
@@ -105,12 +130,12 @@ export class EarthworksMission {
       [this.pumpZone,0x70c7ff,dam?"START PUMP":"DEBRIS DUMP"]];
     for(const [p,c,label] of specs) this.textures.push(zone(scene,p,c,label).texture);
     for(let i=0;i<12;i++){
-      const b=block(1.7,.7+(i%3)*.3,1.5,0x9b7c52,this.digZone.x+(i%4-1.5)*2,.45,this.digZone.z+(Math.floor(i/4)-1)*2);
+      const b=rock(1.9,.9+(i%3)*.3,1.8,0x9b7c52,this.digZone.x+(i%4-1.5)*2,.45,this.digZone.z+(Math.floor(i/4)-1)*2,i);
       b.rotation.y=i*.3;this.digBlocks.push(b);scene.add(b);
     }
     const depositZone=dam?this.fillZone:this.pumpZone;
     for(let i=0;i<6;i++){
-      const b=block(1.8,.75,2.4,0x96876b,depositZone.x+(i%3-1)*2,.36,depositZone.z+(Math.floor(i/3)-.5)*2.5);
+      const b=rock(2.1,1,2.7,0x96876b,depositZone.x+(i%3-1)*2,.36,depositZone.z+(Math.floor(i/3)-.5)*2.5,i+20);
       b.visible=false;this.fillBlocks.push(b);scene.add(b);
     }
     this.excavator.position.set(-8,0,1);this.dozer.position.set(8,0,1);this.truck.g.position.set(-8,0,-11);

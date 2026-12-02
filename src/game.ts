@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { animateWater, waterSurface } from "./visualQuality";
 import { CamRig, type CamView } from "./cam";
 import type { Input } from "./input";
 import {
@@ -265,6 +266,7 @@ export class Game {
     } else if (this.mode === "end" || this.end) {
       this.updateEndCam(dt);
     }
+    animateWater(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -361,6 +363,7 @@ export class Game {
       new THREE.PlaneGeometry(90, 180),
       mat(0x2c6a7a, { transparent: true, opacity: 0.72 }),
     );
+    waterSurface(water.material);
     water.rotation.x = -Math.PI / 2;
     water.position.set(-32, this.waterLevel, 0);
     this.water = water;
@@ -1265,7 +1268,8 @@ export class Game {
     sun.shadow.camera.top = 60;
     sun.shadow.camera.bottom = -60;
     sun.shadow.camera.far = 140;
-    sun.shadow.bias = -0.001;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.035;
     this.scene.add(hemi, sun);
     this.dozer = null;
     this.crane = null;
