@@ -171,7 +171,7 @@ export class EarthworksMission {
     if(this.active===0){
       this.boom=clamp(this.boom+input.right.y*dt*.7,-1.15,.35);
       this.slew+=input.right.x*dt;
-      this.stick=clamp(this.stick+((input.stickOut?1:0)-(input.stickIn?1:0))*dt,.1,1.8);
+      this.stick=clamp(this.stick+((input.stickIn?1:0)-(input.stickOut?1:0))*dt,.1,1.8);
       this.excavator.setBoom(this.boom);this.excavator.setSlew(this.slew);this.excavator.setStick(this.stick);
       if(input.actionHeld&&near(rig.position,this.digZone)&&this.dug<1){this.dug=clamp(this.dug+dt/12);this.digBlocks.forEach((b,i)=>b.visible=i>=Math.floor(this.dug*12));}
     } else if(this.active===1){

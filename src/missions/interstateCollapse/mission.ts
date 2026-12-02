@@ -574,8 +574,8 @@ export class InterstateCollapseMission {
       drive(this.excavator, this.hud.left, dt, 7.2, 1.35, 70);
       this.slew -= this.hud.right.x * dt * 1.35;
       this.boom += -this.hud.right.y * dt * 1.0;
-      if (this.hud.stickOut) this.stick += dt * 1.2;
-      if (this.hud.stickIn) this.stick -= dt * 1.2;
+      if (this.hud.stickOut) this.stick -= dt * 1.2;
+      if (this.hud.stickIn) this.stick += dt * 1.2;
       this.boom = THREE.MathUtils.clamp(this.boom, -1.15, 0.35);
       this.stick = THREE.MathUtils.clamp(this.stick, -0.15, 2.2);
       this.excavator.setSlew(this.slew);

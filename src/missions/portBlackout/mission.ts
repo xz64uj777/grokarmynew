@@ -149,6 +149,7 @@ export class PortBlackoutMission {
     this.scene.add(this.dredger);
     this.heli = createHeavyLiftHelicopter();
     this.heli.position.set(34, 8.5, 36);
+    this.heli.rotation.order = "YXZ";
     this.heli.rotation.y = Math.PI;
     this.heli.setHookLength(this.cable);
     this.scene.add(this.heli);
@@ -542,7 +543,7 @@ export class PortBlackoutMission {
   private updateHeli(dt: number): void {
     const active = this.rig === "heli";
     _fwd.set(0, 0, 1).applyAxisAngle(UP, this.heli.rotation.y);
-    const right = _tmp.set(1, 0, 0).applyAxisAngle(UP, this.heli.rotation.y);
+    const right = _tmp.set(-1, 0, 0).applyAxisAngle(UP, this.heli.rotation.y);
     if (active) {
       this.heli.rotation.y -= this.hud.right.x * dt * 1.4;
       this.heliVel.addScaledVector(_fwd, this.hud.left.y * 16 * dt);
@@ -563,7 +564,7 @@ export class PortBlackoutMission {
     }
     this.heli.position.y = Math.min(32, this.heli.position.y);
     this.heli.spinRotors(dt);
-    const bank = active ? THREE.MathUtils.clamp(this.hud.left.x * -0.2, -0.25, 0.25) : 0;
+    const bank = active ? THREE.MathUtils.clamp(this.hud.left.x * 0.2, -0.25, 0.25) : 0;
     const pitch = active ? THREE.MathUtils.clamp(this.hud.left.y * 0.15, -0.2, 0.2) : 0;
     this.heli.rotation.z = THREE.MathUtils.damp(this.heli.rotation.z, bank, 6, dt);
     this.heli.rotation.x = THREE.MathUtils.damp(this.heli.rotation.x, pitch, 6, dt);

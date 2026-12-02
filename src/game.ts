@@ -794,8 +794,8 @@ export class Game {
         this.swingRate = -input.right.x * 1.3;
         this.slew += this.swingRate * dt;
         this.boom += -input.right.y * dt * 1.0;
-        if (input.stickOut) this.stick += dt * 1.2;
-        if (input.stickIn) this.stick -= dt * 1.2;
+        if (input.stickOut) this.stick -= dt * 1.2;
+        if (input.stickIn) this.stick += dt * 1.2;
         this.boom = THREE.MathUtils.clamp(this.boom, -1.15, 0.3);
         this.stick = THREE.MathUtils.clamp(this.stick, -0.1, 2.1);
         this.crane.setSlew(this.slew);
