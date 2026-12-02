@@ -1,6 +1,7 @@
 import { bindCameraGestures } from "./cam";
 import { Game } from "./game";
 import { Input } from "./input";
+import { Minimap, ObjectivePointer } from "./objectives";
 
 const canvas = document.querySelector("#view");
 if (!(canvas instanceof HTMLCanvasElement)) {
@@ -9,6 +10,12 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 
 const game = new Game(canvas);
 const input = new Input();
+if (location.search.includes("debug")) (window as unknown as { __game: Game }).__game = game;
+
+const pointer = new ObjectivePointer();
+const minimap = new Minimap();
+let clock = 0;
+let lastT = performance.now();
 
 const menu = must("#menu");
 const hud = must("#hud");
@@ -150,6 +157,13 @@ window.addEventListener("resize", () => game.resize());
 function frame(): void {
   input.update();
   game.step(input);
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  clock += dt;
+  const objective = game.objective;
+  pointer.update(objective, game.camera);
+  minimap.update(objective, dt, clock);
   if (!hud.hidden) {
     applyHud(false);
     const bars = hudMeters.querySelectorAll("b");

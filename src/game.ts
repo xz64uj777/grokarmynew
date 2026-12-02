@@ -14,6 +14,15 @@ import {
   type TrackedExcavator,
 } from "./machines";
 import { PortBlackoutMission } from "./missions/portBlackout";
+import { ObjectiveMarks, type DropZone, type MapRect, type ObjectiveView } from "./objectives";
+import {
+  concreteTexture,
+  dirtTexture,
+  environmentFor,
+  mudTexture,
+  rockTexture,
+  skyTexture,
+} from "./textures";
 import { InterstateCollapseMission } from "./missions/interstateCollapse";
 
 export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "interstate" | "end";
@@ -105,9 +114,16 @@ function makeBuildings(count: number, color: number): THREE.Group {
   return town;
 }
 
+function texMat(tex: THREE.Texture, repX: number, repY: number, tint = 0xffffff, rough = 0.95): THREE.MeshStandardMaterial {
+  const t = tex.clone();
+  t.needsUpdate = true;
+  t.repeat.set(repX, repY);
+  return new THREE.MeshStandardMaterial({ map: t, color: tint, roughness: rough, metalness: 0 });
+}
+
 function makeBarrier(): THREE.Mesh {
   const geom = new THREE.BoxGeometry(0.55, 1.05, 2.2);
-  const mesh = new THREE.Mesh(geom, mat(0xb9b6ae, { }));
+  const mesh = new THREE.Mesh(geom, texMat(concreteTexture(), 1.5, 1, 0xe8e4da, 0.9));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.position.y = 0.52;
@@ -118,11 +134,22 @@ function makeBarrier(): THREE.Mesh {
 
 function makeRock(rng: () => number): THREE.Mesh {
   const s = 1.05 + rng() * 0.85;
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(s, s * 0.8, s * 0.9),
-    mat(rng() > 0.5 ? 0xe0cc8a : 0xc4a45c),
-  );
-  mesh.scale.set(1, 0.85 + rng() * 0.3, 1);
+  const geom = new THREE.IcosahedronGeometry(s * 0.58, 1);
+  const pos = geom.attributes.position;
+  const seed = rng() * 10;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed) * 43758.5453;
+    const k = 1 + 0.2 * ((n - Math.floor(n)) - 0.5);
+    pos.setXYZ(i, x * k, y * k, z * k);
+  }
+  geom.computeVertexNormals();
+  const material = texMat(rockTexture(), 1, 1, rng() > 0.5 ? 0xffffff : 0xdcc8a0, 0.9);
+  material.flatShading = true;
+  const mesh = new THREE.Mesh(geom, material);
+  mesh.scale.set(1, 0.62 + rng() * 0.15, 1);
   mesh.rotation.y = rng() * Math.PI;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -217,6 +244,11 @@ export class Game {
   private plane: THREE.Group | null = null;
   private planeTime = 0;
 
+  private marks: ObjectiveMarks | null = null;
+  private objView: ObjectiveView | null = null;
+  private sun: THREE.DirectionalLight | null = null;
+  private time = 0;
+
   private garageRigs: (AmphibiousDredger | HeavyLiftHelicopter | DewateringPump)[] = [];
   private garageIndex = 0;
   private port: PortBlackoutMission | null = null;
@@ -282,6 +314,7 @@ export class Game {
     this.scene.add(dozer, crane, tree(-14, -8), tree(16, 6), tree(-10, 12));
     this.dozer = dozer;
     this.crane = crane;
+    this.applyEnv(0.5);
     this.camPos.set(14, 9, 16);
     this.camTarget.set(0, 1.4, 0);
     this.camera.position.copy(this.camPos);
@@ -310,22 +343,22 @@ export class Game {
     this.rocks = [];
     this.barriers = [];
 
-    const dry = new THREE.Mesh(new THREE.PlaneGeometry(160, 180), mat(0x6f7d48));
+    const dry = new THREE.Mesh(new THREE.PlaneGeometry(160, 180), texMat(dirtTexture(), 40, 45, 0xe4ecc8));
     dry.rotation.x = -Math.PI / 2;
     dry.receiveShadow = true;
     this.scene.add(dry);
-    const mud = new THREE.Mesh(new THREE.PlaneGeometry(24, 180), mat(0x6a5a3c));
+    const mud = new THREE.Mesh(new THREE.PlaneGeometry(24, 180), texMat(mudTexture(), 6, 45));
     mud.rotation.x = -Math.PI / 2;
     mud.position.set(2, 0.02, 0);
     mud.receiveShadow = true;
     this.scene.add(mud);
-    const bed = new THREE.Mesh(new THREE.PlaneGeometry(80, 180), mat(0x3f4336));
+    const bed = new THREE.Mesh(new THREE.PlaneGeometry(80, 180), texMat(mudTexture(), 20, 45, 0x707868));
     bed.rotation.x = -Math.PI / 2;
     bed.position.set(-28, -0.2, 0);
     bed.receiveShadow = true;
     this.scene.add(bed);
 
-    const bermMat = mat(0x8b7348);
+    const bermMat = texMat(dirtTexture(), 3, 1, 0xdcb98a);
     const makeBerm = (z: number, len: number) => {
       const berm = new THREE.Mesh(new THREE.BoxGeometry(9, 3.2, len), bermMat);
       berm.position.set(0, 1.6, z);
@@ -346,7 +379,7 @@ export class Game {
       mat(0x2c6a7a, { transparent: true, opacity: 0.72 }),
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.set(-32, this.waterLevel, 0);
+    water.position.set(-49.5, this.waterLevel, 0);
     this.water = water;
     this.scene.add(water);
 
@@ -418,6 +451,8 @@ export class Game {
     this.camPos.set(20, 12, -8);
     this.camera.position.copy(this.camPos);
     this.setLeveeHud("Push the pale rock piles into the gap. The crane sets barriers. The pump, on the dry side, lowers the river.");
+    this.marks = new ObjectiveMarks(this.scene);
+    this.upgradeLevee();
     this.emit();
   }
 
@@ -508,6 +543,8 @@ export class Game {
     this.camPos.set(18, 12, -28);
     this.camera.position.copy(this.camPos);
     this.setAirHud("Grade the strip with the blade down, then crane-drop matting down the center.");
+    this.marks = new ObjectiveMarks(this.scene);
+    this.applyEnv(0.5);
     this.emit();
   }
 
@@ -626,6 +663,7 @@ export class Game {
     this.resetWorld(0x4a5568, 0x3d4a5c, 0x1a1e18);
     this.mode = "port";
     this.end = null;
+    this.applyEnv(0.45);
     this.port = new PortBlackoutMission(this.scene, this.camera);
     this.port.onMenu = () => this.showMenu();
     this.port.onEnd = (result) => {
@@ -641,6 +679,7 @@ export class Game {
     this.resetWorld(0xb7c6d4, 0x8eb4d8, 0x6a7048);
     this.mode = "interstate";
     this.end = null;
+    this.applyEnv(0.45);
     this.interstate = new InterstateCollapseMission(this.scene, this.camera);
     this.interstate.onMenu = () => this.showMenu();
     this.interstate.onEnd = (result) => {
@@ -765,6 +804,184 @@ export class Game {
     this.pump?.spinImpeller(dt);
 
     this.followCam(active, dt);
+    this.time += dt;
+    this.followSun(active);
+    this.updateObjectives(dt);
+  }
+
+  /** What the corner map, arrow and markers should show right now, or null off-mission. */
+  get objective(): ObjectiveView | null {
+    if (this.end) return null;
+    if (this.mode === "levee" || this.mode === "airfield") return this.objView;
+    if (this.mode === "port") return this.port?.objectiveView ?? null;
+    if (this.mode === "interstate") return this.interstate?.objectiveView ?? null;
+    return null;
+  }
+
+  private applyEnv(intensity: number): void {
+    this.scene.environment = environmentFor(this.renderer);
+    this.scene.environmentIntensity = intensity;
+  }
+
+  /** Levee Breach look: sky, warmer sun with soft shadows that follow the rig, filmic tones, reflections. */
+  private upgradeLevee(): void {
+    this.scene.background = skyTexture("#4f7fb0", "#9db9cb", "#d3d6c4");
+    this.scene.fog = new THREE.Fog(0xb4c4ca, 55, 200);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.applyEnv(0.6);
+    for (const obj of this.scene.children) {
+      if (obj instanceof THREE.HemisphereLight) {
+        obj.color.set(0xbcd2e6);
+        obj.groundColor.set(0x5a5a3c);
+        obj.intensity = 0.95;
+      }
+    }
+    const sun = this.sun;
+    if (sun) {
+      sun.color.set(0xfff0d6);
+      sun.intensity = 2.5;
+      sun.shadow.mapSize.set(1536, 1536);
+      sun.shadow.camera.left = -36;
+      sun.shadow.camera.right = 36;
+      sun.shadow.camera.top = 36;
+      sun.shadow.camera.bottom = -36;
+      sun.shadow.camera.near = 5;
+      sun.shadow.camera.far = 120;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.04;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Keeps the shadow map centred on the driven rig, snapped so edges do not shimmer. */
+  private followSun(target: THREE.Object3D): void {
+    const sun = this.sun;
+    if (!sun || this.mode !== "levee") return;
+    target.getWorldPosition(_world);
+    _world.x = Math.round(_world.x);
+    _world.z = Math.round(_world.z);
+    _world.y = 0;
+    sun.target.position.copy(_world);
+    sun.position.set(_world.x + 30, 40, _world.z + 18);
+    sun.target.updateMatrixWorld();
+  }
+
+  private updateObjectives(dt: number): void {
+    const marks = this.marks;
+    const rig = this.activeRig();
+    if (!marks || !rig) return;
+    const px = rig.position.x;
+    const pz = rig.position.z;
+    const from = this.rig === "crane" && this.crane ? (this.hookWorldPosition(_world), _world.clone()) : rig.position;
+    const nearest = <T extends THREE.Object3D>(items: T[]): T | null => {
+      let best: T | null = null;
+      let bd = Infinity;
+      for (const it of items) {
+        const d = Math.hypot(it.position.x - from.x, it.position.z - from.z);
+        if (d < bd) {
+          bd = d;
+          best = it;
+        }
+      }
+      return best;
+    };
+    let candidates: THREE.Mesh[] = [];
+    let drop: DropZone | null = null;
+    let target: ObjectiveView["target"] = null;
+    let focusMesh: THREE.Mesh | null = null;
+    let features: MapRect[];
+    let background: string;
+    let pickupLabel = "Pick up";
+
+    if (this.mode === "levee") {
+      background = "#5f6d3e";
+      features = [
+        { x0: -10, z0: -90, x1: 14, z1: 90, color: "#6a5a3c" },
+        { x0: -90, z0: -90, x1: -4.5, z1: 90, color: "#2f6f80" },
+        { x0: -4.5, z0: -60, x1: 4.5, z1: -8.5, color: "#a58c58" },
+        { x0: -4.5, z0: 8.5, x1: 4.5, z1: 60, color: "#a58c58" },
+        { x0: 22, z0: -40, x1: 60, z1: 40, color: "#8f8462" },
+      ];
+      const gap: DropZone = { x: -0.25, z: 0, w: 8.5, d: 17 };
+      if (this.rig === "dozer") {
+        candidates = this.rocks.filter((r) => !r.userData.seated);
+        focusMesh = nearest(candidates);
+        pickupLabel = "Push rock";
+        drop = gap;
+        if (focusMesh) {
+          const d = Math.hypot(focusMesh.position.x - px, focusMesh.position.z - pz);
+          target =
+            d > 7
+              ? { pos: focusMesh.position, label: pickupLabel, kind: "pickup" }
+              : { pos: new THREE.Vector3(gap.x, 0, gap.z), label: "Push into gap", kind: "drop" };
+        }
+      } else if (this.rig === "crane") {
+        if (this.held) {
+          drop = gap;
+          target = { pos: new THREE.Vector3(gap.x, 0, gap.z), label: "Drop in gap", kind: "drop" };
+        } else {
+          candidates = this.barriers.filter((b) => b.parent === this.scene && !b.userData.inGap);
+          focusMesh = nearest(candidates);
+          pickupLabel = "Hook barrier";
+          if (focusMesh) target = { pos: focusMesh.position, label: pickupLabel, kind: "pickup" };
+          drop = gap;
+        }
+      } else if (this.pump) {
+        if (this.pump.position.x <= 6) {
+          drop = { x: 14, z: 2, w: 8, d: 8, shape: "circle" };
+          target = { pos: new THREE.Vector3(14, 0, 2), label: "Park pump here", kind: "drop" };
+        } else if (!this.pumpRunning) {
+          target = { pos: this.pump.position, label: "Tap Run", kind: "pickup" };
+        }
+      }
+    } else {
+      background = "#9a7b4a";
+      features = [{ x0: -8, z0: -50, x1: 8, z1: 50, color: "#7a6240" }];
+      const placed = this.panels.filter((p) => p.mesh).length;
+      const slot = this.panels.find((p) => !p.mesh);
+      const grade = this.bumps.reduce((a, b) => a + b.scale.y, 0);
+      const graded = this.grade0 > 0 ? 1 - grade / this.grade0 : 1;
+      if (slot) drop = { x: slot.slot.x, z: slot.slot.z, w: 12, d: 9.5 };
+      if (this.rig === "dozer") {
+        if (graded < 0.75) {
+          candidates = this.bumps.filter((b) => b.scale.y > 0.2);
+          focusMesh = nearest(candidates);
+          pickupLabel = "Level this";
+          drop = null;
+          if (focusMesh) target = { pos: focusMesh.position, label: pickupLabel, kind: "pickup" };
+        } else if (placed < 6 && this.crane) {
+          target = { pos: this.crane.position, label: "Switch to Crane", kind: "pickup" };
+        }
+      } else if (this.rig === "crane" && placed < 6) {
+        if (this.held && slot) {
+          target = { pos: slot.slot, label: "Drop panel here", kind: "drop" };
+        } else if (!this.held) {
+          candidates = this.pallet.filter((m) => !this.panels.some((p) => p.mesh === m));
+          focusMesh = nearest(candidates);
+          pickupLabel = "Hook panel";
+          if (focusMesh) target = { pos: focusMesh.position, label: pickupLabel, kind: "pickup" };
+        }
+      }
+      if (placed >= 6) drop = null;
+    }
+
+    const focus = focusMesh ? new THREE.Vector3(focusMesh.position.x, 0, focusMesh.position.z) : null;
+    if (this.mode === "airfield" && focusMesh && this.pallet.includes(focusMesh)) focus!.y = focusMesh.position.y - 0.05;
+    marks.setCandidates(candidates);
+    marks.update(dt, focus, this.rig === "pump" && this.mode === "levee" && !drop ? null : drop);
+    // Pump target ring: reuse the ring on the pump itself when it just needs Run.
+    this.objView = {
+      player: { x: px, z: pz, heading: rig.rotation.y },
+      pickups: candidates.map((c) => c.position),
+      focus: focus ?? (target && target.kind === "pickup" && !focusMesh ? new THREE.Vector3(target.pos.x, 0, target.pos.z) : null),
+      drop,
+      target,
+      features,
+      background,
+    };
+    if (!focus && this.objView.focus) marks.update(0, this.objView.focus, drop);
   }
 
   private cycleRig(): void {
@@ -1225,7 +1442,13 @@ export class Game {
     sun.shadow.camera.bottom = -60;
     sun.shadow.camera.far = 140;
     sun.shadow.bias = -0.001;
-    this.scene.add(hemi, sun);
+    this.scene.add(hemi, sun, sun.target);
+    this.sun = sun;
+    this.marks = null;
+    this.objView = null;
+    this.scene.environment = null;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.dozer = null;
     this.crane = null;
     this.pump = null;
