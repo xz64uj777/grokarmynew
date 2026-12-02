@@ -15,8 +15,9 @@ import {
 } from "./machines";
 import { PortBlackoutMission } from "./missions/portBlackout";
 import { InterstateCollapseMission } from "./missions/interstateCollapse";
+import { EarthworksMission, type EarthJob } from "./missions/earthworks/mission";
 
-export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "interstate" | "end";
+export type Mode = "menu" | "levee" | "airfield" | "garage" | "port" | "interstate" | "dam" | "mountain" | "end";
 export type Rig = "dozer" | "crane" | "pump";
 
 export type HudState = {
@@ -35,7 +36,7 @@ export type EndReport = {
   title: string;
   body: string;
   stars: number;
-  mission: "levee" | "airfield" | "port" | "interstate";
+  mission: "levee" | "airfield" | "port" | "interstate" | "dam" | "mountain";
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -221,6 +222,7 @@ export class Game {
   private garageIndex = 0;
   private port: PortBlackoutMission | null = null;
   private interstate: InterstateCollapseMission | null = null;
+  private earthworks: EarthworksMission | null = null;
   private garageSpin = 0;
   private menuSpin = 0;
 
@@ -257,6 +259,8 @@ export class Game {
       this.port.update(dt);
     } else if (this.mode === "interstate" && this.interstate && !this.end) {
       this.interstate.update(dt);
+    } else if ((this.mode === "dam" || this.mode === "mountain") && this.earthworks && !this.end) {
+      this.earthworks.update(input, dt);
     } else if (this.mode === "end" || this.end) {
       this.updateEndCam(dt);
     }
@@ -572,6 +576,7 @@ export class Game {
   /** Cycles behind, front, side, top, and hook. Hook is skipped unless that rig has one. */
   cycleCam(): void {
     if (this.end) return;
+    if (this.earthworks) { this.earthworks.cycleCam(); return; }
     if (this.mode === "port") {
       this.port?.cycleCam();
       return;
@@ -586,6 +591,7 @@ export class Game {
 
   orbitCam(dx: number, dy: number): void {
     if (this.end) return;
+    if (this.earthworks) { this.earthworks.orbitCam(dx, dy); return; }
     if (this.mode === "port") {
       this.port?.orbitCam(dx, dy);
       return;
@@ -600,6 +606,7 @@ export class Game {
 
   zoomCam(scale: number): void {
     if (this.end) return;
+    if (this.earthworks) { this.earthworks.zoomCam(scale); return; }
     if (this.mode === "port") {
       this.port?.zoomCam(scale);
       return;
@@ -613,6 +620,7 @@ export class Game {
   }
 
   camLabel(): CamView {
+    if (this.earthworks) return this.earthworks.camLabel();
     if (this.mode === "port" && this.port) return this.port.camLabel();
     if (this.mode === "interstate" && this.interstate) return this.interstate.camLabel();
     return this.camRig.view;
@@ -652,10 +660,27 @@ export class Game {
     this.emit();
   }
 
+  startEarthworks(job: EarthJob): void {
+    this.resetWorld(0xa5b8c6, 0x91b6d2, 0x72794e);
+    this.mode = job;
+    this.end = null;
+    this.earthworks = new EarthworksMission(this.scene, this.camera, job);
+    this.hud = this.earthworks.hud;
+    this.earthworks.onEnd = (result) => {
+      if (this.earthworks) this.camTarget.copy(this.earthworks.lookPoint);
+      this.camPos.copy(this.camera.position);
+      this.end = { ...result, mission: job };
+      this.mode = "end";
+      this.emit();
+    };
+    this.emit();
+  }
+
   replay(): void {
     if (this.end?.mission === "airfield") this.startAirfield();
     else if (this.end?.mission === "port") this.startPortBlackout();
     else if (this.end?.mission === "interstate") this.startInterstateCollapse();
+    else if (this.end?.mission === "dam" || this.end?.mission === "mountain") this.startEarthworks(this.end.mission);
     else this.startLevee();
   }
 
@@ -663,6 +688,8 @@ export class Game {
     if (this.end?.mission === "levee") this.startAirfield();
     else if (this.end?.mission === "airfield") this.startPortBlackout();
     else if (this.end?.mission === "port") this.startInterstateCollapse();
+    else if (this.end?.mission === "interstate") this.startEarthworks("dam");
+    else if (this.end?.mission === "dam") this.startEarthworks("mountain");
     else this.startLevee();
   }
 
@@ -1211,6 +1238,8 @@ export class Game {
     this.port = null;
     this.interstate?.dispose();
     this.interstate = null;
+    this.earthworks?.dispose();
+    this.earthworks = null;
     this.clearScene();
     this.scene.background = new THREE.Color(sky);
     this.scene.fog = new THREE.Fog(fog, 40, 160);

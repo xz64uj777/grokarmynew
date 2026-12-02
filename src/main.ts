@@ -48,6 +48,7 @@ menu.addEventListener("click", (event) => {
   else if (go === "airfield") game.startAirfield();
   else if (go === "port") game.startPortBlackout();
   else if (go === "interstate") game.startInterstateCollapse();
+  else if (go === "dam" || go === "mountain") game.startEarthworks(go);
   else if (go === "garage") game.showGarage();
 });
 
@@ -88,6 +89,9 @@ try {
   }
 } catch { /* Private mode or unavailable storage: play remains available. */ }
 function refreshMedals(): void {
+  const completed = [...missionNames.keys()].filter(key => (bestStars[key] ?? 0) > 0).length;
+  const progress = document.querySelector("#career-progress");
+  if (progress) progress.textContent = `${completed}/${missionNames.size} completed · ${Object.values(bestStars).reduce((a,b)=>a+b,0)}/${missionNames.size*3} medals`;
   menu.querySelectorAll<HTMLButtonElement>("button[data-go]").forEach((button) => {
     const key = button.dataset.go ?? "";
     const name = missionNames.get(key);
@@ -108,7 +112,7 @@ syncUi();
 function syncUi(): void {
   const mode = game.end ? "end" : game.mode;
   menu.hidden = mode !== "menu";
-  hud.hidden = mode !== "levee" && mode !== "airfield";
+  hud.hidden = mode !== "levee" && mode !== "airfield" && mode !== "dam" && mode !== "mountain";
   garageUi.hidden = mode !== "garage";
   end.hidden = mode !== "end";
 
@@ -130,7 +134,7 @@ function syncUi(): void {
     endStars.textContent = "★".repeat(game.end.stars) + "☆".repeat(Math.max(0, 3 - game.end.stars));
   }
 
-  if (mode === "levee" || mode === "airfield") {
+  if (mode === "levee" || mode === "airfield" || mode === "dam" || mode === "mountain") {
     applyHud(true);
   }
 }

@@ -11,7 +11,10 @@ Play: https://xz64uj777.github.io/grokarmynew/
 - **Port Blackout:** Cut silt, collect all four orange-marked bridge sections, unload them at the green salvage barge, and deliver generators by helicopter. The bridge load stays attached until a valid unload. Power all three pads for full credit; two pads can earn partial credit at the deadline.
 - **Interstate Collapse:** Break concrete, clear rubble, recover cars and shore the damaged pier.
 
-Best mission medals are saved locally on the device. Use Cam to cycle views and drag/pinch to orbit/zoom.
+- **Dam Failure:** Excavate a diversion channel, deliver three rock loads, grade the berm, and run the emergency pump before flood risk reaches its limit.
+- **Mountain Pass Rescue:** Clear the slide, haul three debris loads to the disposal zone, and grade the stabilized slope.
+
+Best mission medals and the six-mission career total are saved locally on the device. Water is a simplified gameplay simulation, not a fluid solver. Use Cam to cycle views and drag/pinch to orbit/zoom.
 
 ## Garage
 
