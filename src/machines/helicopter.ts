@@ -23,11 +23,15 @@ export type HeavyLiftHelicopter = THREE.Group & {
 
 function blade(length: number, width: number, material: THREE.Material): THREE.Mesh {
   const mesh = box(width, 0.06, length, material, 0, 0, length * 0.5);
-  const tip = box(width * 1.05, 0.07, 0.35, mat(C.safety, 0.1, 0.45), 0, 0.01, length);
+  const tip = box(width * 1.05, 0.07, 0.35, mat(C.safety, 0.1, 0.45), 0, 0.01, length*.5-.16);
   mesh.add(tip);
   return mesh;
 }
 
+function ovalBody(w:number,h:number,d:number,material:THREE.Material,x:number,y:number,z:number):THREE.Mesh{
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,16,10),material);
+  mesh.scale.set(w/2,h/2,d/2);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
+}
 /** Heavy-lift utility helicopter with spinning rotors and a sling hook. */
 export function createHeavyLiftHelicopter(): HeavyLiftHelicopter {
   const group = new THREE.Group() as HeavyLiftHelicopter;
@@ -43,22 +47,33 @@ export function createHeavyLiftHelicopter(): HeavyLiftHelicopter {
   glass.opacity = 0.5;
 
   const fuselage = pivot("fuselage", 0, 2.2, 0);
-  fuselage.add(box(2.2, 1.6, 7.4, olive, 0, 0, -0.2));
+  fuselage.add(ovalBody(2.3,1.85,7.6,olive,0,0,-.2));
+  fuselage.add(box(2.03,1.22,4.2,olive,0,-.05,-.45));
   fuselage.add(box(2.0, 0.25, 6.6, tan, 0, -0.85, -0.2));
-  fuselage.add(box(1.7, 1.0, 1.6, oliveDark, 0, 0.15, 3.2));
+  fuselage.add(ovalBody(1.88,1.22,2.05,oliveDark,0,.12,3.15));
   fuselage.add(box(1.5, 0.7, 0.08, glass, 0, 0.2, 4.02));
   fuselage.add(box(0.08, 0.7, 1.2, glass, 0.82, 0.2, 3.3));
   fuselage.add(box(0.08, 0.7, 1.2, glass, -0.82, 0.2, 3.3));
   fuselage.add(box(0.18, 0.12, 0.14, glow(C.light, 0.8), 0.6, -0.3, 4.05));
   fuselage.add(box(0.18, 0.12, 0.14, glow(C.light, 0.8), -0.6, -0.3, 4.05));
   // Tail boom
-  fuselage.add(box(0.55, 0.5, 5.2, olive, 0, 0.2, -6.0));
+  const tailBoom=cyl(.17,.43,5.2,12,olive,0,.2,-6);
+  tailBoom.rotation.x=-Math.PI/2;fuselage.add(tailBoom);
+  fuselage.add(box(2.25,.12,.65,oliveDark,0,.28,-7.1));
+  for(const side of [-1,1]){
+    fuselage.add(ovalBody(.67,.58,2.25,oliveDark,side*.65,.84,-.55));
+    const exhaust=cyl(.15,.15,.32,12,dark,side*.65,.84,-1.65);exhaust.rotation.x=Math.PI/2;fuselage.add(exhaust);
+    for(let i=0;i<2;i++)fuselage.add(box(.07,.43,.67,glass,side*1.06,.22,.8-i*.9));
+    fuselage.add(box(.06,.065,.5,dark,side*1.04,-.3,.8));
+    fuselage.add(ovalBody(.19,.17,.19,glow(side<0?0xff302a:0x28ff6b,1),side*1.15,.1,-.2));
+  }
   fuselage.add(box(0.2, 0.08, 4.6, mat(C.safety), 0, 0.5, -6.0));
   fuselage.add(box(0.12, 1.4, 0.7, oliveDark, 0, 0.7, -8.4));
   group.add(fuselage);
   group.fuselage = fuselage;
 
   const hub = cyl(0.28, 0.28, 0.35, 8, dark, 0, 1.05, 0);
+  fuselage.add(cyl(.44,.28,.15,14,steel,0,1.17,0));
   fuselage.add(hub);
 
   const mainRotor = pivot("mainRotor", 0, 1.28, 0);
@@ -77,7 +92,7 @@ export function createHeavyLiftHelicopter(): HeavyLiftHelicopter {
     const arm = new THREE.Group();
     arm.rotation.x = (i / 4) * Math.PI * 2;
     const b = box(0.08, 0.18, 1.3, bladeMat, 0, 0, 0.65);
-    b.add(box(0.09, 0.2, 0.16, mat(C.safety), 0, 0, 1.25));
+    b.add(box(0.09, 0.2, 0.16, mat(C.safety), 0, 0, .57));
     arm.add(b);
     tailRotor.add(arm);
   }

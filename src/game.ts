@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { animateWater, waterSurface } from "./visualQuality";
+import { animateWater, waterSurface, groundSurface } from "./visualQuality";
 import { CamRig, type CamView } from "./cam";
 import type { Input } from "./input";
 import {
@@ -287,6 +287,7 @@ export class Game {
     this.end = null;
     this.menuSpin = 0.4;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), mat(0x6d7a45));
+    groundSurface(ground.material);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -329,15 +330,18 @@ export class Game {
     this.barriers = [];
 
     const dry = new THREE.Mesh(new THREE.PlaneGeometry(160, 180), mat(0x6f7d48));
+    groundSurface(dry.material);
     dry.rotation.x = -Math.PI / 2;
     dry.receiveShadow = true;
     this.scene.add(dry);
     const mud = new THREE.Mesh(new THREE.PlaneGeometry(24, 180), mat(0x6a5a3c));
+    groundSurface(mud.material);
     mud.rotation.x = -Math.PI / 2;
     mud.position.set(2, 0.02, 0);
     mud.receiveShadow = true;
     this.scene.add(mud);
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(80, 180), mat(0x3f4336));
+    groundSurface(bed.material);
     bed.rotation.x = -Math.PI / 2;
     bed.position.set(-28, -0.2, 0);
     bed.receiveShadow = true;
@@ -455,10 +459,12 @@ export class Game {
     this.grade0 = 0;
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 220), mat(0x9a7b4a));
+    groundSurface(ground.material);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(16, 100), mat(0x7a6240));
+    groundSurface(strip.material);
     strip.rotation.x = -Math.PI / 2;
     strip.position.y = 0.03;
     strip.receiveShadow = true;

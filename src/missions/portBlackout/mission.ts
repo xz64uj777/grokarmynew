@@ -1,6 +1,6 @@
 import type { MachineSound } from "../../audio";
 import * as THREE from "three";
-import { solidGeometry, waterSurface } from "../../visualQuality";
+import { groundSurface, solidGeometry, waterSurface } from "../../visualQuality";
 import {
   createAmphibiousDredger,
   createHeavyLiftHelicopter,
@@ -254,6 +254,7 @@ export class PortBlackoutMission {
     const dark = std(0x2a2c28);
     const padMat = std(0xc4a018);
 
+    groundSurface(dirt);
     const land = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), dirt);
     land.rotation.x = -Math.PI / 2;
     land.position.y = -0.05;

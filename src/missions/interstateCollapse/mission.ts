@@ -1,6 +1,6 @@
 import type { MachineSound } from "../../audio";
 import * as THREE from "three";
-import { solidGeometry } from "../../visualQuality";
+import { groundSurface, solidGeometry } from "../../visualQuality";
 import {
   createHeavyDozer,
   createTrackedExcavator,
@@ -264,6 +264,7 @@ export class InterstateCollapseMission {
     const paint = std(0xd8c45a);
     const white = std(0xdedad0);
 
+    groundSurface(dirt);
     const land = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), dirt);
     land.rotation.x = -Math.PI / 2;
     land.position.y = -0.06;

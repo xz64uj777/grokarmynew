@@ -33,14 +33,46 @@ function makeBucket(): THREE.Group {
   const g = pivot("bucket");
   const steel = mat(C.steel, 0.5, 0.45);
   const dark = mat(C.steelDark, 0.5, 0.4);
-  g.add(box(1.15, 0.7, 0.85, steel, 0, -0.2, 0.2));
-  g.add(box(1.15, 0.16, 0.7, dark, 0, -0.52, 0.35));
+  // Open scoop: extruded curved shell, side cheeks and cutting edge.
+  const curve=new THREE.Shape();
+  curve.moveTo(-.22,.15);curve.quadraticCurveTo(-.36,-.38,.03,-.55);
+  curve.quadraticCurveTo(.24,-.66,.63,-.58);curve.lineTo(.63,-.46);
+  curve.quadraticCurveTo(.27,-.55,.08,-.43);curve.quadraticCurveTo(-.25,-.29,-.12,.15);curve.closePath();
+  const shell=new THREE.Mesh(new THREE.ExtrudeGeometry(curve,{depth:1.08,bevelEnabled:false,curveSegments:10}),steel);
+  // Profile coordinates are (forward, height); extrusion runs across the bucket.
+  shell.rotation.y=-Math.PI/2;shell.position.x=.54;shell.castShadow=true;shell.receiveShadow=true;g.add(shell);
+  const cheek=new THREE.Shape();
+  cheek.moveTo(-.22,.15);cheek.quadraticCurveTo(-.36,-.38,.03,-.55);
+  cheek.quadraticCurveTo(.24,-.66,.63,-.58);cheek.lineTo(.35,.04);cheek.closePath();
+  for(const x of [-.54,.62]){
+    const side=new THREE.Mesh(new THREE.ExtrudeGeometry(cheek,{depth:.08,bevelEnabled:false,curveSegments:10}),steel);
+    side.rotation.y=-Math.PI/2;side.position.x=x;side.castShadow=true;g.add(side);
+  }
+  g.add(box(1.16,.1,.18,dark,0,-.56,.56));
+  g.add(box(.35,.18,.3,dark,0,.15,-.04));
   for (let i = -2; i <= 2; i++) {
     g.add(box(0.1, 0.22, 0.28, dark, i * 0.22, -0.68, 0.55));
   }
   return g;
 }
 
+/** Two-piece hydraulic cylinder between a parent pin and a moving child pin. */
+function hydraulic(parent:THREE.Group, child:THREE.Group, a:THREE.Vector3,b:THREE.Vector3,r:number):()=>void{
+  const body=cyl(r,r,1,12,mat(C.oliveDark,.3,.58));
+  const rod=cyl(r*.58,r*.58,1,12,mat(C.steelLight,.72,.25));
+  const up=new THREE.Vector3(0,1,0), end=new THREE.Vector3(),dir=new THREE.Vector3(),mid=new THREE.Vector3();
+  parent.add(body,rod);
+  return ()=>{
+    child.updateMatrix();end.copy(b).applyMatrix4(child.matrix);
+    dir.copy(end).sub(a);const len=Math.max(.001,dir.length());dir.multiplyScalar(1/len);
+    const barrel=Math.min(len*.68,1.45);
+    mid.copy(a).addScaledVector(dir,barrel*.5);body.position.copy(mid);
+    body.quaternion.setFromUnitVectors(up,dir);body.scale.y=barrel;
+    const exposed=Math.max(.001,len-barrel);
+    rod.position.copy(a).addScaledVector(dir,barrel+exposed*.5);
+    rod.quaternion.copy(body.quaternion);rod.scale.y=exposed;
+  };
+}
 function makeRockbreaker(): THREE.Group {
   const g = pivot("rockbreaker");
   const steel = mat(C.steel, 0.55, 0.4);
@@ -120,6 +152,9 @@ export function createTrackedExcavator(): TrackedExcavator {
 
   const house = box(2.3, 1.05, 3.2, olive, 0, 0.55, -0.25);
   slew.add(house);
+  const grille=mat(C.steelDark,.25,.82);
+  for(let i=0;i<5;i++)slew.add(box(.035,.075,.82,grille,1.17,.38+i*.12,-.82));
+  for(const side of [-1,1])slew.add(box(.34,.1,.65,grille,side*1.22,.05,.68));
   slew.add(box(2.0, 0.12, 2.6, safety, 0, 1.1, -0.35));
   slew.add(box(0.2, 0.14, 0.2, glow(C.light, 0.7), 0.7, 0.7, 1.3));
   slew.add(box(0.2, 0.14, 0.2, glow(C.light, 0.7), -0.7, 0.7, 1.3));
@@ -137,19 +172,18 @@ export function createTrackedExcavator(): TrackedExcavator {
   const boom = pivot("boom", 0.15, 1.05, 0.9);
   boom.add(box(0.38, 0.42, 4.2, olive, 0, 0.35, 1.9));
   boom.add(box(0.18, 0.12, 3.6, safety, 0, 0.6, 1.9));
-  const boomRam = cyl(0.07, 0.07, 2.2, 6, steel, 0.28, -0.15, 1.2);
-  boomRam.rotation.x = 0.85;
-  boom.add(boomRam);
+
   slew.add(boom);
   group.boom = boom;
 
   const stick = pivot("stick", 0, 0.55, 4.05);
   stick.add(box(0.3, 0.3, 3.2, oliveDark, 0, -0.05, 1.5));
-  const stickRam = cyl(0.06, 0.06, 1.8, 6, steel, 0.22, 0.25, 1.0);
-  stickRam.rotation.x = 0.2;
-  stick.add(stickRam);
+
   boom.add(stick);
   group.stick = stick;
+  const boomHydraulics=[-.28,.28].map(x=>hydraulic(slew,boom,new THREE.Vector3(.15+x,.58,.78),new THREE.Vector3(x,.18,2.05),.105));
+  const stickHydraulics=hydraulic(boom,stick,new THREE.Vector3(.25,.64,2.65),new THREE.Vector3(.25,.15,1.2),.085);
+  const refreshHydraulics=()=>{boomHydraulics.forEach(update=>update());stickHydraulics();};
 
   const attachmentMount = pivot("attachmentMount", 0, 0, 3.2);
   stick.add(attachmentMount);
@@ -173,9 +207,11 @@ export function createTrackedExcavator(): TrackedExcavator {
   };
   group.setBoom = (radians: number) => {
     boom.rotation.x = clamp(radians, -1.15, 0.35);
+    refreshHydraulics();
   };
   group.setStick = (radians: number) => {
     stick.rotation.x = clamp(radians, -0.15, 2.2);
+    refreshHydraulics();
   };
 
   // Neutral working pose

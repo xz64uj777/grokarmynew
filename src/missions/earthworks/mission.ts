@@ -1,6 +1,6 @@
 import type { MachineSound, MachineKind } from "../../audio";
 import * as THREE from "three";
-import { solidGeometry, waterSurface } from "../../visualQuality";
+import { solidGeometry, waterSurface, groundSurface } from "../../visualQuality";
 import { CamRig, type CamView } from "../../cam";
 import type { Input } from "../../input";
 import type { HudState, EndReport } from "../../game";
@@ -105,7 +105,7 @@ export class EarthworksMission {
     this.hud={title:dam?"Mission 5 · Dam Failure":"Mission 6 · Mountain Pass Rescue",
       objective:"",hint:"Switch equipment at any time. Follow the named work zones.",action:"Work",swap:"",showAction:true,rightStick:"crane",
       meters:[{label:dam?"Diversion channel":"Landslide cleared",value:0},{label:dam?"Rock delivered":"Debris hauled",value:0},{label:dam?"Embankment":"Slope graded",value:0},{label:dam?"Flood risk":"Time remaining",value:0}]};
-    const ground=block(100,.5,100,dam?0x8b865d:0x777d59,0,-.28,0);scene.add(ground);
+    const ground=block(100,.5,100,dam?0x8b865d:0x777d59,0,-.28,0);groundSurface(ground.material);scene.add(ground);
     scene.add(block(8,.035,90,0x777773,0,.015,0));
     for(let i=-42;i<45;i+=8) {
       scene.add(block(.15,.04,3,0xd5cc9c,0,.055,i));

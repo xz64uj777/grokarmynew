@@ -29,3 +29,22 @@ export function waterSurface(material: THREE.MeshStandardMaterial): void {
 export function animateWater(dt:number):void {
   if(ripple){ripple.offset.x=(ripple.offset.x+dt*.025)%1;ripple.offset.y=(ripple.offset.y+dt*.012)%1;}
 }
+
+let terrain:THREE.DataTexture|undefined;
+/** Fine, neutral grain for terrain; preserves each mission's material tint. */
+export function groundSurface(material:THREE.MeshStandardMaterial):void{
+  if(!terrain){
+    const size=128,data=new Uint8Array(size*size*4);
+    let seed=13579;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const v=Math.round(223+16*Math.sin(x*Math.PI/16)*Math.cos(y*Math.PI/16)+25*(random()-.5));
+      const i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255;
+    }
+    terrain=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+    terrain.colorSpace=THREE.SRGBColorSpace;terrain.wrapS=terrain.wrapT=THREE.RepeatWrapping;
+    terrain.repeat.set(36,36);terrain.magFilter=THREE.LinearFilter;terrain.minFilter=THREE.LinearMipmapLinearFilter;
+    terrain.generateMipmaps=true;terrain.anisotropy=2;terrain.needsUpdate=true;
+  }
+  material.map=terrain;material.needsUpdate=true;
+}
