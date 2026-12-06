@@ -26,6 +26,67 @@ function rock(w:number,h:number,d:number,color:number,x:number,y:number,z:number
   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:1,flatShading:true}));
   mesh.position.set(x,y,z);mesh.rotation.y=seed*.73;mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
 }
+// Continuous, vertex-colored ridges outside the playable work area.
+function mountainScenery(scene:THREE.Scene) {
+  const ridge=(side:number,far:boolean)=>{
+    const geo=new THREE.PlaneGeometry(44,120,22,48);
+    geo.rotateX(-Math.PI/2);
+    const p=geo.getAttribute("position");
+    const colors:number[]=[];
+    const shade=new THREE.Color();
+    for(let i=0;i<p.count;i++){
+      const u=(p.getX(i)+22)/44;
+      const z=p.getZ(i);
+      const rise=Math.pow(u,.85);
+      const profile=13+8*Math.sin(z*.073+side)+4*Math.sin(z*.19+2*side);
+      const height=Math.max(0,rise*profile+rise*2.7*Math.sin(z*.43+u*12));
+      const x=42+u*44;
+      p.setXYZ(i,far?z:side*x,height-.15,far?x:z);
+      const moss=.5+.5*Math.sin(z*.33+u*15);
+      shade.set(height>14?0x777a76:height>7?0x777965:0x5e6949);
+      shade.multiplyScalar(.83+.24*moss);
+      colors.push(shade.r,shade.g,shade.b);
+    }
+    geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+    geo.computeVertexNormals();
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide}));
+    mesh.receiveShadow=true;scene.add(mesh);
+  };
+  ridge(-1,false);ridge(1,false);ridge(1,true);
+  // Gravel shoulders and continuous road edge markings.
+  for(const side of [-1,1]){
+    const shoulder=block(2.1,.045,90,0x9a9482,side*5.05,.012,0);
+    groundSurface(shoulder.material);scene.add(shoulder);
+    scene.add(block(.13,.025,90,0xe4dfc9,side*3.7,.052,0));
+    // Guardrails only at the remote ends; the machinery can still cross between zones.
+    for(const z of [-36,36]){
+      scene.add(block(.12,.3,13,0x929b9b,side*6.15,.82,z));
+      for(let k=-6;k<=6;k+=3)scene.add(block(.13,.88,.17,0x676e6b,side*6.15,.43,z+k));
+    }
+  }
+  // Shared instanced geometry keeps the forest cheap to render on phones.
+  const count=54;
+  const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.11,.2,1,7),new THREE.MeshStandardMaterial({color:0x67523a,roughness:1}),count);
+  const crowns=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,9),new THREE.MeshStandardMaterial({color:0x405a39,roughness:1}),count*2);
+  const dummy=new THREE.Object3D();
+  for(let i=0;i<count;i++){
+    const side=i%2===0?-1:1;
+    const x=side*(39.5+2.1*Math.sin(i*2.7));
+    const z=-49+Math.floor(i/2)*3.65+Math.sin(i*1.9)*1.1;
+    const h=3.1+1.7*(.5+.5*Math.sin(i*2.1));
+    dummy.rotation.set(0,i*1.7,0);
+    dummy.position.set(x,h*.24,z);dummy.scale.set(1,h*.48,1);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+    for(let layer=0;layer<2;layer++){
+      dummy.position.set(x,h*(.55+layer*.24),z);
+      const r=h*(.28-layer*.055);
+      dummy.scale.set(r,h*.56,r);dummy.updateMatrix();crowns.setMatrixAt(i*2+layer,dummy.matrix);
+    }
+  }
+  trunks.instanceMatrix.needsUpdate=true;crowns.instanceMatrix.needsUpdate=true;
+  // No individual tree shadows: keeps the shadow pass lightweight.
+  trunks.receiveShadow=true;crowns.receiveShadow=true;
+  scene.add(trunks,crowns);
+}
 function truckModel() {
   const g=new THREE.Group();
   g.add(block(2.5,.65,5.8,0x343a2a,0,.85),block(2.45,1.8,1.8,0x78844d,0,2,1.8),
@@ -46,10 +107,18 @@ function truckModel() {
   const load=rock(2.45,.85,3.3,0x967551,0,.46,1.75,3); bed.add(load); load.visible=false;
   g.add(bed);
   for(const z of [1.8,-.9,-2]) for(const x of [-1.28,1.28]) {
-    const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,.42,14),new THREE.MeshStandardMaterial({color:0x25282a}));
+    const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,.42,24),new THREE.MeshStandardMaterial({color:0x25282a,roughness:.92}));
     wheel.rotation.z=Math.PI/2; wheel.position.set(x,.62,z); g.add(wheel);
     const hub=new THREE.Mesh(new THREE.CylinderGeometry(.29,.29,.45,16),new THREE.MeshStandardMaterial({color:0x85857d,metalness:.5,roughness:.55}));
     hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);g.add(hub);
+    const side=Math.sign(x);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(.36,.055,6,20),new THREE.MeshStandardMaterial({color:0x777b78,metalness:.55,roughness:.5}));
+    rim.rotation.y=Math.PI/2;rim.position.set(x+side*.218,.62,z);g.add(rim);
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3;
+      const bolt=new THREE.Mesh(new THREE.SphereGeometry(.037,5,4),hub.material);
+      bolt.position.set(x+side*.24,.62+.18*Math.cos(a),z+.18*Math.sin(a));g.add(bolt);
+    }
   }
   return {g,bed,load};
 }
@@ -94,6 +163,8 @@ export class EarthworksMission {
   private water:THREE.Mesh;
   private digBlocks:THREE.Mesh[]=[];
   private fillBlocks:THREE.Mesh[]=[];
+  private gradeSurface:THREE.Mesh[]=[];
+  private stockRocks:THREE.Mesh[]=[];
   private textures:THREE.Texture[]=[];
   private digZone=v(-15,12);
   private fillZone=v(15,12);
@@ -118,7 +189,10 @@ export class EarthworksMission {
       scene.add(block(34,4,4,0x92958c,-20,2,31),block(18,4,4,0x92958c,25,2,31));
       scene.add(block(80,.15,12,0x407b91,0,.02,39));
     } else {
-      for(let i=0;i<12;i++) scene.add(rock(8,8+i%4,10,0x827b66,-35+i*5,3,35,i));
+      mountainScenery(scene);
+      scene.fog=new THREE.Fog(0xa5b8c6,65,155);
+      // Small rock outcrops outside the machinery travel bounds.
+      for(let i=0;i<10;i++)scene.add(rock(5.5,3+i%4,6,0x807c70,-36+i*8,1.2,41,i+30));
     }
     this.water=new THREE.Mesh(new THREE.PlaneGeometry(32,28),new THREE.MeshStandardMaterial({color:0x427f9b,transparent:true,opacity:.57,roughness:.4,depthWrite:false}));
     waterSurface(this.water.material as THREE.MeshStandardMaterial);
@@ -130,13 +204,22 @@ export class EarthworksMission {
       [this.pumpZone,0x70c7ff,dam?"START PUMP":"DEBRIS DUMP"]];
     for(const [p,c,label] of specs) this.textures.push(zone(scene,p,c,label).texture);
     for(let i=0;i<12;i++){
-      const b=rock(1.9,.9+(i%3)*.3,1.8,0x9b7c52,this.digZone.x+(i%4-1.5)*2,.45,this.digZone.z+(Math.floor(i/4)-1)*2,i);
+      const b=rock(1.9,.9+(i%3)*.3,1.8,dam?0x9b7c52:[0x8a8070,0x9a8a72,0x716e65][i%3],this.digZone.x+(i%4-1.5)*2,.45,this.digZone.z+(Math.floor(i/4)-1)*2,i);
       b.rotation.y=i*.3;this.digBlocks.push(b);scene.add(b);
     }
     const depositZone=dam?this.fillZone:this.pumpZone;
     for(let i=0;i<6;i++){
       const b=rock(2.1,1,2.7,0x96876b,depositZone.x+(i%3-1)*2,.36,depositZone.z+(Math.floor(i/3)-.5)*2.5,i+20);
       b.visible=false;this.fillBlocks.push(b);scene.add(b);
+    }
+    if(!dam){
+      // Visible stockpile and rough slope that changes as the player works.
+      for(let i=0;i<6;i++){
+        const b=rock(1.7,.85+(i%2)*.3,1.55,0x8a8070,this.stockZone.x+(i%3-1)*1.65,.48,this.stockZone.z+(Math.floor(i/3)-.5)*1.9,i+50);
+        this.stockRocks.push(b);scene.add(b);
+        const mound=rock(2.8,1.15,2.6,0x9a8d70,this.fillZone.x+(i%3-1)*2.5,.22,this.fillZone.z+(Math.floor(i/3)-.5)*2.8,i+70);
+        this.gradeSurface.push(mound);scene.add(mound);
+      }
     }
     this.excavator.position.set(-8,0,1);this.dozer.position.set(8,0,1);this.truck.g.position.set(-8,0,-11);
     this.pump.position.copy(this.pumpZone); this.pump.setRunning(false);
@@ -164,13 +247,13 @@ export class EarthworksMission {
     if(this.active!==3){
       const target=this.active===2&&this.dumpPhase!=="idle"?0:input.left.y*(this.active===2?(this.loaded?6.6:9):5.2);
       this.speed+=(target-this.speed)*Math.min(1,dt*(Math.abs(target)>0?3:7));
-      if(this.active!==2||this.dumpPhase==="idle")rig.rotation.y+=input.left.x*dt*(this.active===2?1.5:1.9)*(this.active===2 && this.loaded ? .78 : 1);
+      if(this.active!==2||this.dumpPhase==="idle")rig.rotation.y-=input.left.x*dt*(this.active===2?1.5:1.9)*(this.active===2 && this.loaded ? .78 : 1)*(Math.abs(input.left.y)>.12?Math.sign(input.left.y):1);
       rig.position.x=clamp(rig.position.x+Math.sin(rig.rotation.y)*this.speed*dt,-38,38);
       rig.position.z=clamp(rig.position.z+Math.cos(rig.rotation.y)*this.speed*dt,-36,36);
     }
     if(this.active===0){
       this.boom=clamp(this.boom+input.right.y*dt*.7,-1.15,.35);
-      this.slew+=input.right.x*dt;
+      this.slew-=input.right.x*dt;
       this.stick=clamp(this.stick+((input.stickIn?1:0)-(input.stickOut?1:0))*dt,.1,1.8);
       this.excavator.setBoom(this.boom);this.excavator.setSlew(this.slew);this.excavator.setStick(this.stick);
       if(input.actionHeld&&near(rig.position,this.digZone)&&this.dug<1){this.dug=clamp(this.dug+dt/12);this.digBlocks.forEach((b,i)=>b.visible=i>=Math.floor(this.dug*12));}
@@ -204,6 +287,12 @@ export class EarthworksMission {
       this.water.scale.set(1+this.waterLevel*.65,.35+this.waterLevel*.9,1);
       this.water.position.y=.12+this.waterLevel*.65;
       if(this.pumping)this.pump.spinImpeller(dt);
+    }
+    // Keep the world feedback in sync with the existing objectives.
+    for(let i=0;i<this.stockRocks.length;i++)this.stockRocks[i].visible=i>=2*Math.min(3,this.dumped+(this.loaded?1:0));
+    for(const mound of this.gradeSurface){
+      mound.scale.y=1-.88*this.graded;
+      mound.position.y=.22*(1-this.graded);
     }
     this.refresh();
     this.lookPoint.copy(rig.position);this.lookPoint.y=1.5;
