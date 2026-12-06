@@ -196,13 +196,13 @@ export class Game {
 
   private water: THREE.Mesh | null = null;
   private waterLevel = 1;
-  private fill = 0;
   private rocks: THREE.Mesh[] = [];
   private barriers: THREE.Mesh[] = [];
   private held: THREE.Object3D | null = null;
   private usedDozer = false;
   private usedCrane = false;
   private usedPump = false;
+  private leveePumpTime = 0;
   private flood = false;
   private pump: DewateringPump | null = null;
   private pumpRunning = false;
@@ -313,12 +313,12 @@ export class Game {
     this.mode = "levee";
     this.end = null;
     this.flood = false;
-    this.fill = 0;
     this.waterLevel = 1.05;
     this.held = null;
     this.usedDozer = false;
     this.usedCrane = false;
     this.usedPump = false;
+    this.leveePumpTime = 0;
     this.pumpRunning = false;
     this.sway = 0;
     this.swingRate = 0;
@@ -440,7 +440,7 @@ export class Game {
     this.camTarget.set(11, 2, -18);
     this.camPos.set(20, 12, -8);
     this.camera.position.copy(this.camPos);
-    this.setLeveeHud("Push the pale rock piles into the gap. The crane sets barriers. The pump, on the dry side, lowers the river.");
+    this.setLeveeHud("Place 8 rocks and 2 concrete barriers in the gap. Run the pump on the dry side for 6 seconds.");
     this.emit();
   }
 
@@ -877,7 +877,9 @@ export class Game {
     this.missionTime += dt;
     this.settleCraneLoad(dt);
     const pumping = this.pumpHelping();
-    this.waterLevel += dt * (pumping ? 0.004 : 0.018);
+    // Allow time for all three machines; the pump buys additional time.
+    this.waterLevel += dt * (pumping ? 0.004 : 0.012);
+    if (pumping) this.leveePumpTime = Math.min(6, this.leveePumpTime + dt);
     if (pumping) this.waterLevel = Math.max(0.9, this.waterLevel - dt * 0.008);
     this.water.position.y = this.waterLevel;
     if (this.flood) {
@@ -904,10 +906,11 @@ export class Game {
     if (this.crane) this.handleHook(input, this.barriers, 7);
     this.updatePump(input);
 
-    let fill = 0;
+    let rockCount = 0;
+    let barrierCount = 0;
     for (const rock of this.rocks) {
       if (this.inGap(rock.position.x, rock.position.z)) {
-        fill += 0.105;
+        rockCount += 1;
         rock.userData.seated = true;
         rock.position.y = 0.4;
       }
@@ -915,24 +918,26 @@ export class Game {
     for (const barrier of this.barriers) {
       if (barrier.parent !== this.scene) continue;
       if (this.inGap(barrier.position.x, barrier.position.z)) {
-        fill += 0.72;
+        barrierCount += 1;
         barrier.userData.inGap = true;
       }
     }
-    this.fill = THREE.MathUtils.clamp(fill, 0, 1.15);
+    const rockProgress = Math.min(1, rockCount / 8);
+    const barrierProgress = Math.min(1, barrierCount / 2);
+    const pumpProgress = this.leveePumpTime / 6;
+    const complete = rockProgress >= 1 && barrierProgress >= 1 && pumpProgress >= 1 && pumping;
 
     const crest = 3.15;
-    if (!this.flood && this.waterLevel >= crest && this.fill < 1) {
+    if (!this.end && complete) {
+      this.finishLevee(true);
+    } else if (!this.flood && this.waterLevel >= crest) {
       this.flood = true;
       this.finishLevee(false);
-    } else if (!this.end && this.fill >= 1) {
-      this.finishLevee(true);
     } else if (!this.end) {
       const waterTone = this.waterLevel > 2.6 ? "bad" : this.waterLevel > 2.0 ? "warn" : undefined;
-      const open = 1 - Math.min(1, this.fill);
-      const stress = Math.max(0, Math.min(1, (this.waterLevel / crest) * (0.35 + 0.65 * open)));
       const next = this.rig === "dozer" ? "Crane" : this.rig === "crane" ? "Pump" : "Dozer";
-      let objective = "Push riprap into the gap";
+      const nextJob = rockProgress < 1 ? "Switch to Dozer: place rocks" : barrierProgress < 1 ? "Switch to Crane: place barriers" : "Switch to Pump: run on dry side";
+      let objective = rockProgress >= 1 ? nextJob : `Push rocks into the gap — ${rockCount}/8`;
       let action = "Hook";
       let showAction = false;
       let rightStick: HudState["rightStick"] = "blade";
@@ -941,13 +946,13 @@ export class Game {
           ? "Crane tipped — wait for the tracks"
           : this.held
             ? "Swing slow, then drop the barrier in the gap"
-            : "Hook a barrier and swing it over the gap";
+            : barrierProgress >= 1 ? nextJob : `Hook and place barriers — ${barrierCount}/2`;
         action = this.held ? "Drop" : "Hook";
         showAction = true;
         rightStick = "crane";
       } else if (this.rig === "pump") {
         objective = pumping
-          ? "Pump is drawing the river down"
+          ? pumpProgress >= 1 ? (rockProgress >= 1 && barrierProgress >= 1 ? "Pump ready" : nextJob) : `Pump running — ${Math.floor(this.leveePumpTime)}/6 sec`
           : "Set the pump on the dry side and run it";
         action = this.pumpRunning ? "Stop" : "Run";
         showAction = true;
@@ -963,8 +968,9 @@ export class Game {
         rightStick,
         meters: [
           { label: "River", value: this.waterLevel / crest, tone: waterTone },
-          { label: "Plug", value: Math.min(1, this.fill), tone: this.fill >= 1 ? "good" : undefined },
-          { label: "Stress", value: stress, tone: stress > 0.72 ? "bad" : stress > 0.45 ? "warn" : undefined },
+          { label: "Rocks", value: rockProgress, tone: rockProgress >= 1 ? "good" : undefined },
+          { label: "Barriers", value: barrierProgress, tone: barrierProgress >= 1 ? "good" : undefined },
+          { label: "Pump", value: pumpProgress, tone: pumpProgress >= 1 && pumping ? "good" : undefined },
         ],
       };
     }
@@ -1182,7 +1188,7 @@ export class Game {
     let stars = 0;
     if (won) {
       stars = 1;
-      if (this.usedDozer && this.usedCrane) stars += 1;
+      if (this.usedDozer && this.usedCrane && this.usedPump) stars += 1;
       if (timeLeft > 0.35) stars += 1;
     }
     const placed = this.barriers.filter((b) => b.userData.inGap).length;
@@ -1231,8 +1237,9 @@ export class Game {
       rightStick: "blade",
       meters: [
         { label: "River", value: 0.33 },
-        { label: "Plug", value: 0 },
-        { label: "Stress", value: 0.2 },
+        { label: "Rocks", value: 0 },
+        { label: "Barriers", value: 0 },
+        { label: "Pump", value: 0 },
       ],
     };
   }
